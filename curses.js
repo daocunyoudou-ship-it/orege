@@ -358,3 +358,552 @@ function testValue(id, k, value) {
     u[k] = Math.min(limit, Math.floor(number));
     render();
 }
+
+// The two entry pages share this catalog through their existing cached script.
+// Resolve their lexical bindings only when the title screen requests the catalog.
+const getEncyclopediaData = (() => {
+    const summons = [
+        ['dogWhite', 6, 1], ['dogBlack', 6, 1], ['dog', 6, 1],
+        ['bird', 7, 1], ['transfigured', TRANSFIGURED, MAHITO]
+    ];
+    const statKeys = ['hp', 'atk', 'mag', 'def', 'res', 'spd', 'ap', 'rp', 'ce', 'mov'];
+    const offense = '攻撃解決時の共通反応。防御・回避・反撃はそれぞれの条件で判定。';
+    const statView = values => Object.fromEntries(statKeys.map((key, i) => [
+        key, Number.isFinite(values[i]) ? values[i] : null
+    ]));
+    const finite = value => Number.isFinite(value) ? value : null;
+    const freeze = value => {
+        if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+            Object.values(value).forEach(freeze);
+            Object.freeze(value);
+        }
+        return value;
+    };
+
+    const abilityRows = [
+        ['01', [0, 2, 3], '集中と黒閃', '最終対象との距離1で技が命中', '集中+1。黒閃命中で集中を消費し、威力×1.2、SPD×1.1、CE×0.8（切り捨て）', '黒閃強化3回分。発動手番から手番終了ごとに減少', '集中上限3。黒閃が空振りなら集中を維持', 'finishAttack / end / speed / ceCost'],
+        ['02', [0], '反撃と真人の肩代わり', '虎杖の通常反撃が成立、または真人への攻撃', '反撃で集中+1。真人の魂の形状維持を無視', null, '集中上限3', 'finishAttack / shapeReduction'],
+        ['03', [1, 'dogWhite', 'dogBlack', 'dog'], '式神管理と継承', '召喚時、または所有玉犬の戦闘不能判定時', '生存式神は通常2体、伏黒が領域内なら3体。生存犬が渾に継承しHP割合を維持', null, '死亡犬・既存の渾・死亡鵺の記録で再召喚を制限', 'canSummon / dogStats / inheritDogs'],
+        ['04', [1], '嵌合暗翳庭の補正', '発動点の縦横±2の領域内', '伏黒の術式威力×1.3、所有召喚の基本威力×1.25、敵の通常移動コスト+1', '25T', '1戦1回。重複領域の移動コスト加算は一度', 'cell / inDomain / damage / distances'],
+        ['05', [2], '釘の設置と消費', '釘設置・簪・迎撃簪', '自分の釘を設置し、簪で十字1を攻撃', '固定の期限なし', '最大6本、超過時は最古を除去。迎撃の発火と消費で釘選択条件が異なる', 'cell / finishAttack / intercepts / moveReact'],
+        ['06', [2], '印', '釘飛ばしが対象に命中', '印を付与し、共鳴りで消費', '30T、再付与で更新', '対象側に保持し、付与者別には管理しない', 'legalTarget / finishAttack'],
+        ['07', [3], 'T100以降の補正', 'T100以上', '手番初期AP+1、物理威力×1.25・術式威力×1.2、CE×0.8切り捨て', 'T100以降', '黒閃とCE割引を二重適用しない', 'next / damage / ceCost'],
+        ['08', [4], '防御・衝突の軽減', '通常ガードまたは強制移動の衝突', 'ガード後0.4倍、衝突のHP減少半分', null, null, 'finishAttack / push'],
+        ['09', [4], '呪力強化', '自分に呪力強化を使用', 'DEF/RES×1.3', '25Tまたは次の自手番開始まで', '再使用で期限を更新', 'cell / damage / next'],
+        ['10', [5], '赤鱗躍動', '自分に赤鱗躍動を使用', '物理威力×1.3、対物理DEF×1.2、SPD×1.25、MOV+1', '残回数3、発動手番の終了から減少', '再使用は残回数を更新', 'cell / damage / speed / mov / end'],
+        ['11', [5], '血液', 'BL消費のある技を使用', 'BLを消費。初期100', null, '不足時は使用不可。通常戦闘の自動回復なし', 'unit / affordable / pay'],
+        ['12', [8], '呪具と対象条件', '装備切り替え、呪具攻撃、位置交換', '薙刀→游雲→刀。呪具攻撃の威力側×1/1.3/1.1', '次の切り替えまで', '能動不義遊戯の対象外。反応版では選択可。木根相手では射程制限の順序が異なる', 'cell / damage / legalTarget / swaps / curseTarget'],
+        ['13', [9], '喉耐久と反動', '呪言を解決', '喉消費は技別基礎値＋追加対象ごとに6、HPを消費値÷5の切り上げ分減らす', '喉に固定の期限なし', '喉0で呪言不可、25以下でAP4以上の呪言不可。のど薬は2回', 'affordable / finishAttack / cell'],
+        ['14', [10], '核切り替え', '核切り替えを使用', '通常とゴリラを交互に切り替え、ATK・DEF・RES・SPDを置換', '次の切り替えまで', 'ゴリラ専用技あり。固定値代入は調整値を上書きする', 'cell / affordable'],
+        ['15', [10], '核による復帰', '初回のHP0以下を死亡判定で検出', 'HPを最大の25%（切り捨て）へ復帰', null, '一戦一度。ほかのフィールドは維持', 'dead'],
+        ['16', [MAHITO], '魂の形状維持', '対象が真人で、虎杖・術式以外の攻撃ダメージが1超', 'ガード後の40%切り捨てを上限に、残CEで肩代わり', null, '少なくとも1ダメージは残る。HP直接損失は対象外。肩代わり1HPにつきCE1', 'shapeReduction / attackDamage'],
+        ['17', [MAHITO], '魂損傷', '無為転変をガードせず生存', '対象に最大3段階。期限内の後続無為転変に1段階あたり8加算', '40T、再付与で更新', '段階は対象単位。初撃即死分岐なし', 'curseStatus / curseDamage'],
+        ['18', [JOGO], '火傷', '火炎放射・火山噴火・設置噴火・炎熱迎撃で非ガードかつ生存', '5の倍数ティックに4ダメージ', '15T、既存期限より長い方を採用', '段階加算なし。火礫蟲では付与されない', 'curseStatus / curseTick'],
+        ['19', [JOGO], '設置火山', '敵が設置マスに歩行・回避・跳躍類で入る', '火山を消費し十字1へ術式0.95・火傷、誤射あり', '設置は30T', '所有者ごと2基。別途の防御反応なし。所有者死亡時は無効', 'curseAction / triggerVolcano'],
+        ['20', [HANAMI], '根による拘束', '根の拘束・根の迎撃で非ガードかつ生存、耐性時間外', '既存拘束より長い期限に更新', '能動8T・迎撃5T、根による再付与制限20T', 'すでに長い拘束を短縮しない', 'curseStatus'],
+        ['21', [HANAMI], '呪いの種子', '付着中にCEを消費', 'HPを消費CEの半分切り上げ・上限8減少', '25T、期限内の再付与で延長なし', 'CE0なら無影響。HP1を下回らない', 'curseStatus / seedCost'],
+        ['22', [HANAMI], '木根', '木根生成を使用', '移動と射線を遮るHP35・DEF/RES10の障害物', '25T', '所有者ごと2個。所有者死亡、期限、破壊で無効。単体ダメージ技で破壊可', 'curseAction / curseObjectAt / blocksTile'],
+        ['23', [HANAMI], '花畑', '発動時に指定中心＋十字1内の敵', '基本威力側×0.8。通常反撃・逕庭拳追撃にも適用', '15T、期限内の再適用なし', '範囲は残らない。魂損傷加算や固定ダメージには適用されない', 'curseAction / damage / counterDamage'],
+        ['24', ['bird'], '鵺の移動', '通常移動経路を探索', '壁を通過、森林・瓦礫の加算なし', null, '壁に停止できず、木根は通過不可', 'distances / cell'],
+        ['25', ['transfigured'], '改造人間の寿命', '召喚から期限到達または所有者が戦闘不能', '消滅。生存個体がなく召喚のCDを満たせば再召喚可', '35T', '同じ所有者に生存1体まで。勝敗判定の生存数から除外', 'curseAction / curseTick / dead']
+    ];
+
+    // Legacy timings and contextual rules live inside combat branches. This
+    // table describes those branches without rewriting the combat definitions.
+    const legacyCooldown = {resonance: 15, rubble: 20, line: 15};
+    const magicKinds = new Set([
+        'magic', 'mark', 'resonance', 'blast', 'pushmagic', 'bind', 'bleed', 'line',
+        'soulTouch', 'flameLine', 'eruption', 'emberInsect', 'rootLine', 'rootBind', 'curseSeed'
+    ]);
+    // target, range shape, extra condition, effect and exception.
+    const skillRules = {
+        physical: ['unit', 'single', '生存する非自己ユニットと射線', null, null],
+        magic: ['unit', 'single', '生存する非自己ユニットと射線', null, null],
+        double: ['unit', 'single', '生存する非自己ユニットと射線', '基本物理に術式追撃を加算', '追撃には森林減算なし'],
+        jump: ['empty', 'destination', '拘束なし、着地先が空き', '途中障害物を越えて直接移動', '歩行迎撃なし。着地の火山は発動'],
+        black: ['unit', 'single', '集中3、射線あり', '命中で集中0・黒閃強化3', '空振りなら集中維持'],
+        dogWhite: ['empty', 'destination', '同種登録なし、死亡犬なし、召喚上限内', '玉犬・白を召喚', '中間射線不要'],
+        dogBlack: ['empty', 'destination', '同種登録なし、死亡犬なし、召喚上限内', '玉犬・黒を召喚', '中間射線不要'],
+        dog: ['empty', 'destination', '死亡犬が1体、渾が未登録、召喚上限内', '玉犬・渾を召喚', '生存犬がいれば継承経路あり'],
+        bird: ['empty', 'destination', '死亡鵺なし、召喚上限内。領域外では既存生存鵺なし', '鵺を召喚', '中間射線不要'],
+        pull: ['unit', 'single', '生存する非自己ユニット、射線不要', '拘束10T、引き寄せ2マス', '直接ダメージ0。衝突とガードは別判定'],
+        pushmagic: ['unit', 'single', '生存する非自己ユニット、射線不要', '押し出し2マス', '召喚ユニットは作らない'],
+        domain: ['self', 'square', '未使用、一戦1回', '固定中心5×5の領域を25T生成', '領域内補正と移動コストは固有04参照'],
+        mark: ['unit', 'single', '生存する非自己ユニットと射線', '対象の印を30Tへ更新', null],
+        nail: ['empty', 'destination', '空きマス', '釘を設置。各所有者6本を超えると最古を削除', '同一マスに複数設置可能'],
+        blast: ['ownNail', 'cross', '所持者自身が設置した釘が射程内', '指定した釘を消費、十字1に攻撃', '射線不要、誤射あり'],
+        resonance: ['markedUnit', 'single', '有効な印のある生存非自己ユニット', '命中で印を消費', '回避不可。ガード・条件を満たす反撃は可'],
+        ratio: ['unit', 'single', '生存する非自己ユニットと射線', '対象DEFを0.5倍して計算', 'パンダの激震掌は0.3倍'],
+        rubble: ['wall', 'square', '射程内の壁', '3×3の壁を瓦礫に変更し攻撃、対象CT−20', '射線不要、誤射あり'],
+        push: ['unit', 'single', '生存する非自己ユニットと射線', '押し出し2マス', '衝突は別ダメージ'],
+        swap: ['twoUnits', 'single', '射程内の別々の生存2体', '位置を交換', '能動版は真希を除外。反応版とは条件が異なる'],
+        buff: ['self', 'self', '自分を指定', 'DEF/RES×1.3', '25Tまたは次の自手番まで'],
+        scale: ['self', 'self', '自分を指定', '赤鱗躍動を残回数3に更新', '発動手番の終了時から減少'],
+        bind: ['unit', 'single', '生存する非自己ユニットと射線', '拘束10T', 'BL消費と拘束時間は別'],
+        bleed: ['unit', 'single', '生存する非自己ユニットと射線', '出血15T', '5の倍数ティックに3ダメージ'],
+        line: ['direction', 'line', '上下左右の方向', '最大7を貫通し出血15T', '壁・木根・盤外で停止、誤射あり'],
+        weapon: ['unit', 'single', '生存する非自己ユニットと射線', '装備に応じて威力と実効射程が変化', '薙刀は2、游雲と刀は1。木根への攻撃は先行分岐で判定'],
+        weaponSwitch: ['self', 'self', '自分を指定', '薙刀→游雲→刀→薙刀', null],
+        sweep: ['cell', 'diamond', '薙刀装備、自身以外の指定マス', '自身のマンハッタン距離2を攻撃', '射線不要、自己を除き誤射あり'],
+        voiceBind: ['direction', 'fan', '喉耐久あり、上下左右の方向', '喉消費基礎8。未拘束かつ非ガードの対象を拘束15T', '誤射あり、射線不要'],
+        voiceStop: ['self', 'diamond', '喉耐久あり、自分を指定', '喉消費基礎12。距離3内、自己を除く非ガード対象のCT−30', '誤射あり、射線不要'],
+        voiceSleep: ['direction', 'fan', '喉耐久26以上、上下左右の方向', '喉消費基礎20。非ガード・未睡眠者に睡眠20TとCT−40、手番AP−2', '誤射あり。正のダメージで睡眠解除'],
+        voicePush: ['direction', 'line', '喉耐久あり、上下左右の方向', '喉消費基礎15。幅3・長さ5、非ガードで2マス押す', '誤射あり、射線不要'],
+        voiceCrush: ['cell', 'square', '喉耐久26以上、指定点', '喉消費基礎25。指定点3×3を攻撃、自分は除外', '誤射あり、射線不要'],
+        medicine: ['self', 'self', '自分を指定、残り回数あり', '喉40回復、上限100', '最大2回'],
+        pandaGuard: ['self', 'self', '自分を指定', 'DEF/RES×1.3、25T', '再使用で期限更新'],
+        pandaSwitch: ['self', 'self', '自分を指定', '形態を切り替え、4能力値を置換', '固定値に置換。調整値を上書きする'],
+        shapeBlade: ['unit', 'single', '生存する非自己ユニットと射線', null, null],
+        shapeReach: ['unit', 'single', '生存する非自己ユニットと射線', null, null],
+        curseLeap: ['empty', 'destination', '拘束なし、着地先が空き', '途中障害物を越えて直接移動', '歩行迎撃なし。着地の火山は発動'],
+        soulTouch: ['unit', 'single', '生存する非自己ユニットと射線', '魂段階×8を加算し、非ガードかつ生存なら魂損傷', '上限3、40Tへ更新。初撃即死分岐なし'],
+        transfigure: ['empty', 'destination', '生存する既存改造人間なし、着地先が空き', '改造人間を召喚、寿命35T', '中間射線不要'],
+        flameLine: ['direction', 'line', '上下左右の方向', '最大射程まで貫通、非ガード生存者に火傷', '誤射あり、壁・木根・盤外で停止'],
+        eruption: ['cell', 'cross', '射線の通る中心', '十字1に攻撃、非ガード生存者に火傷', '誤射・自傷あり'],
+        emberInsect: ['unit', 'single', '生存する非自己ユニットと射線', null, '火傷なし'],
+        volcano: ['empty', 'destination', '射線の通る空地、同じマスに火山なし', '火山を設置。敵の進入で十字1を誤射・火傷付き攻撃', '最大2個、30T。誘発は反応不可'],
+        rootLine: ['direction', 'line', '上下左右の方向', '最大射程まで貫通', '誤射あり、壁・木根・盤外で停止。拘束なし'],
+        rootBind: ['unit', 'single', '生存する非自己ユニットと射線', '非ガード生存・根耐性時間外なら拘束8T', '根による再付与制限20T'],
+        curseSeed: ['unit', 'single', '生存する非自己ユニットと射線', '非ガード生存・未付着なら種子25T', '再付着で延長なし'],
+        rootWall: ['empty', 'destination', '射線の通る空地、火山なし', 'HP35の木根を設置', '最大2、25T。木根は射線と移動を遮断'],
+        flowerField: ['cell', 'cross', '射線の通る中心', '発動時の十字1内の敵の基本威力側×0.8、15T', '非残留・再適用で延長なし。反応なし']
+    };
+
+    const nonAttackKinds = new Set([
+        'jump', 'dogWhite', 'dogBlack', 'dog', 'bird', 'domain', 'nail', 'swap',
+        'buff', 'scale', 'weaponSwitch', 'medicine', 'pandaGuard', 'pandaSwitch',
+        'curseLeap', 'transfigure', 'volcano', 'rootWall', 'flowerField'
+    ]);
+    const skillExceptions = {
+        '8:3': ['游雲装備のみ', '呪具攻撃の装備威力補正を重ねない'],
+        '8:4': ['刀装備のみ', '攻撃者の座標は変えない'],
+        '10:4': ['ゴリラ形態のみ', '対象DEFを0.3倍する'],
+        '10:5': ['ゴリラ形態のみ', '単一ダメージ処理']
+    };
+
+    // Base reactions and older intercepts have inline values in the HTML.
+    const reactionRows = [
+        ['guard', '防御', 'common', null, 1, 0, 10, '攻撃範囲内・攻撃者以外', 'ダメージ0.5倍。東堂は0.4倍', '解決中'],
+        ['dodge', '回避', 'common', null, 2, 0, 20, '攻撃範囲内、拘束なし、退避先あり', '4近傍の空きマスへ退避', '即時', '共鳴りは回避不可。火山が発動し得る'],
+        ['counter', '反撃', 'common', null, 2, 0, 30, '攻撃範囲内、攻撃者に隣接', 'max(1,ATK−DEF)を基準に反撃', '攻撃解決後', '双方生存・隣接を再確認。花畑と真人の軽減あり'],
+        ['reaction-swap', '不義遊戯（反応）', 'special', [4], 2, 5, 25, '味方が攻撃範囲内、距離6以内に交換候補2体以上', '生存2体の位置交換', '即時', '本人の被弾不要。真希・敵味方・自分を選べる。壁・木根上を除く'],
+        ['shapeGuard', null, 'special', null, null, null, 15, '真人が攻撃範囲内', '特殊ガード', '解決中', '肩代わりは反応CE支払い後に判定'],
+        ['shapeDodge', null, 'special', null, null, null, 20, '真人が攻撃範囲内、共通回避条件', '4近傍の空きマスに回避', '即時', '共鳴り不可。火山が発動し得る'],
+        ['shapeCounter', null, 'special', null, null, null, 30, '真人が攻撃範囲内、攻撃者に隣接', '物理倍率1.4の反撃', '攻撃解決後', '双方生存・隣接を再確認'],
+        ['flameGuard', null, 'special', null, null, null, 15, '漏瑚が攻撃範囲内', '特殊ガード', '解決中'],
+        ['barkGuard', null, 'special', null, null, null, 15, '花御が攻撃範囲内', '特殊ガード', '解決中'],
+        ['nanami-intercept', '離脱迎撃', 'intercept', [3], 2, 8, 45, '歩行する敵が距離1→1超', '物理倍率1.4、DEF0.5倍', '即時', 'T100以降のCE補正あり'],
+        ['dog-intercept', '離脱迎撃', 'intercept', ['dogWhite', 'dogBlack', 'dog'], 1, 0, 30, '歩行する敵が距離1→1超', '物理倍率0.7', '即時'],
+        ['todo-intercept', '接近迎撃', 'intercept', [4], 2, 0, 30, '歩行する敵が距離1超→1', '物理倍率1.0', '即時'],
+        ['bow-intercept', '弓術迎撃', 'intercept', [5], 3, 0, 30, '歩行する敵が距離5超→5以内、射線あり', '物理倍率1.5', '即時'],
+        ['nail-intercept', '迎撃簪', 'intercept', [2], 2, 10, 35, '自身から6以内の釘に敵が距離1超→1以内', '術式倍率1.3、釘の十字1に誤射あり', '即時', '実行時、範囲内の最初の釘を選び直す。発動条件を満たした釘と異なり得る'],
+        ['flame-intercept', null, 'intercept', [JOGO], null, null, null, '歩行する敵が距離1超→1、射線あり', '術式攻撃、火傷', '即時'],
+        ['root-intercept', null, 'intercept', [HANAMI], null, null, null, '歩行する敵が距離2超→2以内、射線あり', '術式攻撃、根による拘束5T', '即時', '根の再付与制限20Tを共有']
+    ];
+
+    function makeSkill(unitId, index, row) {
+        if (!Array.isArray(row) || typeof row[0] !== 'string' || !row[0]) return null;
+        const [name, ap, ce, recovery, range, multiplier, kind, blood] = row;
+        const id = unitId + ':' + index;
+        const type = kind == null ? 'physical' : typeof kind === 'string' ? kind : '';
+        const rule = Object.hasOwn(skillRules, type) ? skillRules[type] : null;
+        const exception = skillExceptions[id];
+        const isVoice = type.startsWith('voice');
+        const isSpell = magicKinds.has(type) || isVoice;
+        const hasResponse = rule ? !nonAttackKinds.has(type) : null;
+        const cutIn = unitId >= MAHITO && unitId <= HANAMI && type !== 'physical' ||
+            ['black', 'domain', 'line', 'resonance', 'swap', 'rubble'].includes(type) ||
+            unitId === 0 && ['physical', 'double'].includes(kind) ||
+            unitId === 1 && ['dog', 'dogWhite', 'dogBlack', 'bird', 'pull', 'pushmagic', 'domain'].includes(type);
+        const cooldownTicks = rule ? (curseCooldowns[type] ?? legacyCooldown[type] ?? (isVoice ? 15 : 0)) : null;
+        return {
+            id, unitId, index, name, kind: typeof kind === 'string' ? kind : null,
+            classification: !rule ? 'unknown' : nonAttackKinds.has(type) ? type
+                : type === 'pull' || isVoice && multiplier === 0 ? 'effect' : isSpell ? 'magic' : 'physical',
+            cost: {ap: finite(ap), ce: finite(ce), blood: blood === undefined ? 0 : finite(blood)},
+            multiplier: finite(multiplier),
+            range: finite(range),
+            recovery: finite(recovery),
+            cooldown: cooldownTicks === null ? null : {ticks: cooldownTicks,
+                startsAt: cooldownTicks === 0 ? null : isVoice ? 'resolution' : 'use'},
+            rules: rule ? {
+                target: rule[0], shape: rule[1], conditions: exception ? [rule[2], exception[0]] : [rule[2]],
+                effect: rule[3], exceptions: [rule[4], exception?.[1]].filter(Boolean),
+                reactions: hasResponse ? offense : null,
+                reactionMode: hasResponse ? 'conditional' : 'notApplicable'
+            } : null,
+            cutIn: cutIn ? {unitId, key: kind ?? null} : null
+        };
+    }
+
+    function collectReactions() {
+        return reactionRows.flatMap(row => {
+            const [id, label, category, owners, rp, ce, recovery, trigger, effect, duration, exceptions] = row;
+            const live = curseReactions[id];
+            const intercept = id === 'flame-intercept' ? curseIntercept({i: JOGO}, 2, 1)
+                : id === 'root-intercept' ? curseIntercept({i: HANAMI}, 3, 2) : null;
+            const name = live?.name ?? intercept?.s[0] ?? label;
+            return name ? [{
+                id, name, category, owners: live ? [live.unit] : owners ? [...owners] : null,
+                trigger, effect, duration, exceptions: exceptions ?? null,
+                factor: live?.factor ?? intercept?.s[5] ?? null,
+                cost: {ap: 0, rp: live?.rp ?? intercept?.rp ?? rp, ce: live?.ce ?? intercept?.s[2] ?? ce},
+                ctPenalty: intercept?.s[3] ?? recovery,
+                limit: category === 'intercept' ? '一移動につき一度' : '一攻撃につき一度',
+                source: live || intercept ? 'curses.js' : 'index.html / developer.html'
+            }] : [];
+        });
+    }
+
+    function makeSummon([key, id, ownerId]) {
+        // unit() allocates a detached object; it never inserts a unit on the board.
+        // dogStats() only mutates that detached object.
+        const u = unit(id, 0, 0, 0);
+        if (id === 6) dogStats(u, key);
+        const values = [u.max, u.atk, u.mag, u.def, u.res, u.spd, u.apmax, u.rpmax, u.ce, u.mov];
+        return {key, id, ownerId, name: u.n, stats: statView(values), cost: 0, category: 'summon'};
+    }
+
+    function resourceInfo(id, characterStats) {
+        const resources = [{id: 'ap', initial: characterStats.ap}, {id: 'rp', initial: characterStats.rp},
+            {id: 'ce', initial: characterStats.ce}];
+        // These starting fields are produced by the same allocator as the battle.
+        const u = unit(id, 0, 0, 0);
+        if ([0, 2, 3].includes(id)) resources.push({id: 'focus', initial: u.count, limit: 3});
+        if (id === 5) resources.push({id: 'blood', initial: u.bl});
+        if (id === 8) resources.push({id: 'weapon', initial: u.weapon, labels: ['薙刀', '游雲', '刀']});
+        if (id === 9) resources.push({id: 'throat', initial: u.throat, limit: 100}, {id: 'medicineUses', initial: u.medicine, limit: 2});
+        if (id === 10) resources.push({id: 'revived', initial: u.revived});
+        return resources;
+    }
+
+    return () => {
+        const abilities = abilityRows.map(([number, owners, name, trigger, effect, duration, limit, source]) => ({
+            id: number, owners: [...owners], name, trigger, effect, duration, limit, source,
+            exceptions: limit,
+            cost: number === '16' ? {cePerMitigatedDamage: 1} : null
+        }));
+        const reactions = collectReactions();
+        const units = originalD.flatMap((row, id) => {
+            if (!Array.isArray(row) || typeof row[0] !== 'string' || !row[0] || isSummoned(id)) return [];
+            return [{key: id, id, name: row[0], stats: statView(row.slice(2)), cost: finite(row[1]), category: 'playable'}];
+        }).concat(summons.map(makeSummon));
+        const skills = [...new Set(units.map(u => u.id))].flatMap(id =>
+            Array.isArray(originalS[id]) ? originalS[id].map((row, i) => makeSkill(id, i, row)).filter(Boolean) : []
+        );
+        const skillMap = new Map(skills.map(s => [s.id, s]));
+        const entries = units.map(u => ({
+            ...u,
+            resources: resourceInfo(u.id, u.stats),
+            skills: skills.filter(s => s.unitId === u.id).map(s => s.id),
+            abilities: abilities.filter(a => a.owners.includes(u.key)).map(a => a.id),
+            reactions: reactions.filter(r => !r.owners || r.owners.includes(u.key)).map(r => r.id),
+            summons: summons.filter(row => row[2] === u.id).map(row => row[0]),
+            forms: u.id === 10 ? [{id: 'gorilla', changes: {atk: 52, def: 22, res: 16, spd: 11}, source: 'cell/pandaSwitch'}] : [],
+            artwork: {unitId: u.id, dogKind: u.id === 6 ? u.key : null, slots: ['portrait', 'face', 'sprite']}
+        }));
+        const entryMap = new Map(entries.map(u => [u.key, u]));
+        const abilityMap = new Map(abilities.map(a => [a.id, a]));
+        const reactionMap = new Map(reactions.map(r => [r.id, r]));
+        return freeze({
+            entries, skills, abilities, reactions,
+            getCharacter: key => entryMap.get(key) ?? null,
+            getSkill: id => skillMap.get(id) ?? null,
+            getAbility: id => abilityMap.get(id) ?? null,
+            getReaction: id => reactionMap.get(id) ?? null,
+            getArtwork(key, slot) {
+                const entry = entryMap.get(key);
+                return entry?.artwork.slots.includes(slot) ? art(entry.id, slot, entry.artwork.dogKind ?? undefined) : null;
+            },
+            getCutIn(skillId) {
+                const ref = skillMap.get(skillId)?.cutIn;
+                return ref ? cutArt(ref.unitId, ref.key ?? undefined) : null;
+            }
+        });
+    };
+})();
+
+const encyclopediaSortFields = {
+    cost: entry => entry.cost,
+    hp: entry => entry.stats.hp,
+    atk: entry => entry.stats.atk,
+    mag: entry => entry.stats.mag,
+    spd: entry => entry.stats.spd
+};
+const encyclopediaNameOrder = new Intl.Collator('ja');
+const encyclopediaStatLabels = [
+    ['hp', '体力'], ['atk', '物理攻撃'], ['mag', '術式攻撃'], ['def', '物理防御'], ['res', '術式耐性'],
+    ['spd', '素早さ'], ['ap', '行動力'], ['rp', '反応力'], ['ce', '呪力'], ['mov', '移動力']
+];
+
+function encyclopediaClassification(entry) {
+    return [MAHITO, JOGO, HANAMI].includes(entry.id) ? '特級呪霊' : '';
+}
+
+function filterEncyclopediaRoster(entries, {query = '', sort = 'initial', descending = false, cost = '', classification = ''} = {}) {
+    const normalize = value => value.normalize('NFKC').replace(/\s+/g, '').toLocaleLowerCase('ja');
+    const needle = normalize(query);
+    const filtered = entries.filter(entry => entry.category === 'playable' &&
+        normalize(entry.name).includes(needle) && (cost === '' || String(entry.cost) === cost) &&
+        (classification === '' || (encyclopediaClassification(entry) || 'unclassified') === classification));
+    if (sort === 'name') return filtered.sort((a, b) => encyclopediaNameOrder.compare(a.name, b.name));
+    if (!Object.hasOwn(encyclopediaSortFields, sort)) return filtered;
+    const value = encyclopediaSortFields[sort];
+    return filtered.sort((a, b) => {
+        const x = value(a), y = value(b);
+        if (x == null) return y == null ? 0 : 1;
+        if (y == null) return -1;
+        return descending ? y - x : x - y;
+    });
+}
+
+const encyclopediaListCSS = `
+.ct-codex {
+    --codex-ink: #eef1fa; --codex-muted: #b5bbd0; --codex-edge: #39334d;
+    --codex-purple: #bca3ff; --codex-mint: #92e3d2;
+    color: var(--codex-ink); display: flex; flex-direction: column;
+    margin: 8px auto 0; max-width: 1360px;
+}
+main:has(> #titleExtra:not([hidden]) > .ct-codex) > h1 { display: none; }
+.ct-codex .ct-codex-heading {
+    align-items: center; border-bottom: 1px solid var(--codex-edge); display: flex;
+    gap: 18px; justify-content: space-between; margin-bottom: 14px; padding: 0 4px 12px;
+}
+.ct-codex h2, .ct-codex h3, .ct-codex p { margin: 0; }
+.ct-codex h2 { font: 700 clamp(24px, 3vw, 35px)/1.2 Georgia, "Yu Mincho", serif; letter-spacing: .08em; }
+.ct-codex .ct-codex-count { color: var(--codex-muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ct-codex .ct-codex-layout { display: grid; gap: 14px; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); min-height: 0; }
+.ct-codex .ct-codex-preview, .ct-codex .ct-codex-roster {
+    background: linear-gradient(155deg, #181526, #121522 74%); border: 1px solid var(--codex-edge);
+    border-radius: 14px; min-width: 0; overflow: hidden;
+}
+.ct-codex .ct-codex-preview {
+    display: grid; grid-template-rows: auto minmax(150px, 1fr) auto auto;
+    padding: clamp(12px, 1.6vw, 21px); position: relative;
+}
+.ct-codex .ct-codex-preview-head { align-items: start; display: flex; gap: 8px; justify-content: space-between; z-index: 1; }
+.ct-codex .ct-codex-name { font: 700 clamp(24px, 3.1vw, 38px)/1.13 Georgia, "Yu Mincho", serif; letter-spacing: .035em; }
+.ct-codex .ct-codex-preview p { color: var(--codex-purple); font-size: 13px; margin-top: 4px; }
+.ct-codex .ct-codex-cost {
+    background: #262039; border: 1px solid #68578e; border-radius: 5px; color: #eadfff;
+    font-size: 12px; font-variant-numeric: tabular-nums; padding: 5px 8px; white-space: nowrap;
+}
+.ct-codex .ct-codex-portrait {
+    align-items: center; background: radial-gradient(ellipse at 50% 62%, #413255 0%, #23233d 41%, transparent 72%);
+    display: flex; justify-content: center; min-height: 0; overflow: hidden; position: relative;
+}
+.ct-codex .ct-codex-portrait::before {
+    border: 1px solid #bca3ff38; border-radius: 50%; box-shadow: 0 0 0 12px #bca3ff09;
+    content: ""; height: min(72%, 280px); aspect-ratio: 1; position: absolute;
+}
+.ct-codex .ct-codex-portrait .unit-art {
+    display: block; width: 96%; height: 96%; max-width: 100%; max-height: 100%;
+    object-fit: contain; object-position: center; position: relative; margin: 0;
+}
+.ct-codex .ct-codex-portrait span.unit-art {
+    display: grid; place-items: center; font-size: clamp(58px, 10vw, 120px);
+}
+.ct-codex .ct-codex-stats { display: grid; gap: 5px; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 10px 0; }
+.ct-codex .ct-codex-stat { background: #10131f; border: 1px solid #32354a; border-radius: 6px; min-width: 0; padding: 5px 3px; text-align: center; }
+.ct-codex .ct-codex-stat dt { color: var(--codex-muted); font-size: 10px; line-height: 1.15; }
+.ct-codex .ct-codex-stat dt span { display: block; color: var(--codex-mint); font-size: 11px; letter-spacing: .08em; }
+.ct-codex .ct-codex-stat dd { font-size: clamp(16px, 1.8vw, 23px); font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.1; margin: 3px 0 0; }
+.ct-codex .ct-codex-roster { display: flex; flex-direction: column; min-height: 0; padding: 12px; }
+.ct-codex .ct-codex-controls { display: grid; gap: 7px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 10px; }
+.ct-codex .ct-codex-search-row { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px; align-items: end; }
+.ct-codex label { color: var(--codex-muted); display: grid; font-size: 11px; gap: 3px; min-width: 0; }
+.ct-codex .ct-codex-controls input, .ct-codex .ct-codex-controls select {
+    background: #10131f; border: 1px solid #49425d; border-radius: 6px; color: var(--codex-ink);
+    color-scheme: dark; font: inherit; font-size: 13px; min-height: 44px; min-width: 0; padding: 0 7px; width: 100%;
+}
+.ct-codex .ct-codex-controls input { font-size: 16px; }
+.ct-codex button { font-family: inherit; min-height: 44px; }
+.ct-codex .ct-codex-controls button { font-size: 12px; padding: 4px 7px; }
+.ct-codex button:focus-visible, .ct-codex input:focus-visible, .ct-codex select:focus-visible { outline: 2px solid var(--codex-mint); outline-offset: -2px; }
+.ct-codex .ct-codex-grid {
+    align-content: start; display: grid; gap: 7px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+    min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px; scrollbar-color: #635378 #171727;
+}
+.ct-codex .ct-codex-card {
+    background: linear-gradient(150deg,#28223e,#171927 80%); border: 1px solid #49405d; border-radius: 8px;
+    color: var(--codex-ink); display: grid; gap: 3px; grid-template-rows: auto auto auto;
+    justify-items: center; overflow: hidden; padding: 5px; text-align: center; width: 100%;
+}
+.ct-codex .ct-codex-card[aria-pressed="true"] {
+    background: linear-gradient(150deg,#483764,#20243a 80%); border-color: var(--codex-purple);
+    box-shadow: inset 0 0 0 1px #bca3ff6b;
+}
+.ct-codex .ct-codex-card b { font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; }
+.ct-codex .ct-codex-card small { color: var(--codex-muted); font-size: 10px; }
+.ct-codex .ct-codex-card-art {
+    align-items: center; background: radial-gradient(ellipse, #473657 0%, #251f38 66%, transparent 76%);
+    display: flex; height: clamp(42px, 12dvh, 110px); justify-content: center; width: 100%;
+}
+.ct-codex .ct-codex-card-art .unit-art { display: block; height: 100%; width: 100%; max-width: 100%; max-height: 100%; object-fit: contain; }
+.ct-codex .ct-codex-card-art span.unit-art { display: grid; place-items: center; font-size: 33px; }
+.ct-codex .ct-codex-empty { color: var(--codex-muted); grid-column: 1 / -1; padding: 17px; }
+.ct-codex .ct-codex-details {
+    background: #171625; border: 1px solid #68578e; border-radius: 12px; color: var(--codex-ink);
+    margin: auto; max-height: 82dvh; max-width: min(90vw, 630px); overflow: auto; padding: 14px; width: 100%;
+}
+.ct-codex .ct-codex-details:not([open]) { display: none; }
+.ct-codex .ct-codex-details::backdrop { background: #090810cf; }
+.ct-codex .ct-codex-details .unit-art { display: block; height: 120px; max-width: 100%; object-fit: contain; width: 100%; }
+@media (min-width: 820px) and (min-height: 520px) {
+    main:has(> #titleExtra:not([hidden]) > .ct-codex) { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+    main:has(> #titleExtra:not([hidden]) > .ct-codex) > .title-back { align-self: flex-start; }
+    #titleExtra:has(> .ct-codex) { flex: 1; min-height: 0; }
+    .ct-codex { height: calc(100% - 8px); }
+    .ct-codex .ct-codex-layout { flex: 1; }
+    .ct-codex .ct-codex-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+}
+@media (min-width: 950px) and (max-width: 1250px) {
+    .ct-codex .ct-codex-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 819px), (max-height: 519px) {
+    .ct-codex .ct-codex-layout { grid-template-columns: minmax(0, 1fr); }
+    .ct-codex .ct-codex-portrait { height: clamp(140px, 35dvh, 330px); }
+    .ct-codex .ct-codex-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 98px), 1fr)); }
+}
+`;
+
+function mountEncyclopediaList(host, renderLegacyDetails) {
+    if (typeof getEncyclopediaData !== 'function') return false;
+    const catalog = getEncyclopediaData();
+    const entries = filterEncyclopediaRoster(catalog.entries);
+    if (!entries.length) return false;
+    const escape = titleEsc;
+    const costs = [...new Set(entries.map(entry => entry.cost).filter(cost => cost != null))].sort((a, b) => a - b);
+    const classifications = [...new Set(entries.map(encyclopediaClassification))];
+    const classificationOptions = classifications.length > 1
+        ? classifications.map(value => `<option value="${escape(value || 'unclassified')}">${escape(value || '分類情報なし')}</option>`).join('') : '';
+    host.innerHTML = `
+        <section class="ct-codex" aria-labelledby="ctCodexTitle">
+            <style>${encyclopediaListCSS}</style>
+            <header class="ct-codex-heading">
+                <h2 id="ctCodexTitle">キャラクター図鑑</h2>
+                <output class="ct-codex-count" aria-live="polite"></output>
+            </header>
+            <div class="ct-codex-layout">
+                <section class="ct-codex-preview" aria-label="選択キャラクター"></section>
+                <section class="ct-codex-roster" aria-label="編成キャラクター一覧">
+                    <form class="ct-codex-controls" role="search">
+                        <div class="ct-codex-search-row">
+                            <label>名前で検索<input name="query" type="search" placeholder="キャラクター名" autocomplete="off"></label>
+                            <button type="button" data-reset>条件解除</button>
+                            <button type="button" data-direction disabled>昇順</button>
+                        </div>
+                        <label>並び順<select name="sort">
+                            <option value="initial">初期順</option><option value="name">名前順</option>
+                            <option value="cost">COST順</option><option value="hp">HP順</option>
+                            <option value="atk">ATK順</option><option value="mag">MAG順</option><option value="spd">SPD順</option>
+                        </select></label>
+                        <label>COST<select name="cost"><option value="">すべて</option>${costs.map(cost => `<option value="${cost}">${cost}</option>`).join('')}</select></label>
+                        ${classificationOptions ? `<label>分類<select name="classification"><option value="">すべて</option>${classificationOptions}</select></label>` : ''}
+                    </form>
+                    <div class="ct-codex-grid"></div>
+                </section>
+            </div>
+            <dialog class="ct-codex-details" aria-label="キャラクター詳細">
+                <button type="button" data-close-details>詳細を閉じる</button>
+                <div class="ct-codex-legacy"></div>
+            </dialog>
+        </section>`;
+
+    const root = host.querySelector('.ct-codex');
+    const form = root.querySelector('form');
+    const grid = root.querySelector('.ct-codex-grid');
+    const preview = root.querySelector('.ct-codex-preview');
+    const count = root.querySelector('.ct-codex-count');
+    const direction = root.querySelector('[data-direction]');
+    const dialog = root.querySelector('dialog');
+    const cards = new Map(entries.map(entry => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ct-codex-card';
+        button.dataset.character = String(entry.key);
+        button.setAttribute('aria-pressed', 'false');
+        button.innerHTML = `<span class="ct-codex-card-art" aria-hidden="true">${catalog.getArtwork(entry.key, 'face') ?? ''}</span>
+            <b>${escape(entry.name)}</b><small>COST ${entry.cost ?? '—'}</small>`;
+        return [entry.key, button];
+    }));
+    let selected = null;
+    let descending = false;
+
+    function select(key) {
+        if (key === selected && preview.firstElementChild) return;
+        cards.get(selected)?.setAttribute('aria-pressed', 'false');
+        selected = key;
+        const entry = catalog.getCharacter(key);
+        if (!entry) {
+            preview.innerHTML = '<p class="ct-codex-empty">表示できるキャラクターがいません。</p>';
+            return;
+        }
+        cards.get(key).setAttribute('aria-pressed', 'true');
+        const classification = encyclopediaClassification(entry);
+        preview.innerHTML = `
+            <header class="ct-codex-preview-head"><div>
+                <h3 class="ct-codex-name">${escape(entry.name)}</h3>${classification ? `<p>${escape(classification)}</p>` : ''}
+            </div><span class="ct-codex-cost">COST ${entry.cost ?? '—'}</span></header>
+            <div class="ct-codex-portrait" aria-hidden="true">${catalog.getArtwork(key, 'portrait') ?? ''}</div>
+            <dl class="ct-codex-stats" aria-label="標準ステータス">${encyclopediaStatLabels.map(([id, label]) =>
+                `<div class="ct-codex-stat"><dt><span>${id.toUpperCase()}</span>${label}</dt><dd data-stat="${id}">${entry.stats[id] ?? '—'}</dd></div>`
+            ).join('')}</dl>
+            <button type="button" data-details>詳細情報</button>`;
+    }
+
+    function update() {
+        const {query, sort, cost, classification} = form.elements;
+        const visible = filterEncyclopediaRoster(entries, {
+            query: query.value, sort: sort.value, descending, cost: cost.value, classification: classification?.value ?? ''
+        });
+        direction.disabled = !Object.hasOwn(encyclopediaSortFields, sort.value);
+        direction.textContent = descending && !direction.disabled ? '降順' : '昇順';
+        grid.replaceChildren(...visible.map(entry => cards.get(entry.key)));
+        count.textContent = `${visible.length} / ${entries.length} 人`;
+        if (!visible.length) grid.innerHTML = '<p class="ct-codex-empty">該当するキャラクターがいません。</p>';
+        select(visible.some(entry => entry.key === selected) ? selected : visible[0]?.key ?? null);
+    }
+
+    form.addEventListener('submit', event => event.preventDefault());
+    form.elements.query.addEventListener('input', update);
+    form.addEventListener('change', event => {
+        if (event.target.tagName === 'SELECT') update();
+    });
+    dialog.addEventListener('close', () => {
+        dialog.querySelector('.ct-codex-legacy').replaceChildren();
+        preview.querySelector('[data-details]')?.focus();
+    });
+    root.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        if (button.hasAttribute('data-character')) {
+            select(Number(button.dataset.character));
+        } else if (button.hasAttribute('data-reset')) {
+            form.reset();
+            descending = false;
+            update();
+            form.elements.query.focus();
+        } else if (button === direction) {
+            descending = !descending;
+            update();
+        } else if (button.hasAttribute('data-details') && selected !== null) {
+            const legacy = dialog.querySelector('.ct-codex-legacy');
+            legacy.innerHTML = renderLegacyDetails(selected);
+            const details = legacy.querySelector('details');
+            if (details) details.open = true;
+            if (typeof dialog.showModal === 'function') dialog.showModal();
+            else dialog.setAttribute('open', '');
+            dialog.querySelector('[data-close-details]').focus();
+        } else if (button.hasAttribute('data-close-details')) {
+            if (typeof dialog.close === 'function') dialog.close();
+            else {
+                dialog.removeAttribute('open');
+                dialog.querySelector('.ct-codex-legacy').replaceChildren();
+                preview.querySelector('[data-details]')?.focus();
+            }
+        }
+    });
+    update();
+    return true;
+}
