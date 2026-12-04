@@ -635,6 +635,23 @@ const encyclopediaStatLabels = [
     ['hp', '体力'], ['atk', '物理攻撃'], ['mag', '術式攻撃'], ['def', '物理防御'], ['res', '術式耐性'],
     ['spd', '素早さ'], ['ap', '行動力'], ['rp', '反応力'], ['ce', '呪力'], ['mov', '移動力']
 ];
+const encyclopediaStatHelp = [
+    ['cost', '編成コスト', 'チーム編成時に加算されるコスト。標準ルールの合計上限は100。'],
+    ['hp', '体力', '標準の最大HP。戦闘では現在HPがダメージなどで変動する。'],
+    ['atk', '物理攻撃力', '物理技の威力計算に使う基礎値。最終ダメージは技倍率や相手のDEFなどで変わる。'],
+    ['mag', '術式攻撃力', '術式の威力計算に使う基礎値。最終ダメージは技倍率や相手のRESなどで変わる。'],
+    ['def', '物理防御力', '物理ダメージの計算で差し引く基礎値。技や状態によって補正される。'],
+    ['res', '術式防御力', '術式ダメージの計算で差し引く基礎値。技や状態によって補正される。'],
+    ['spd', '行動速度', 'ティックごとのCT加算に使う基礎値。CTが100以上になると行動候補に入る。'],
+    ['ap', '行動ポイント', '標準の手番開始時AP。移動や技に消費し、手番開始時の条件で変動する。'],
+    ['rp', 'リアクションポイント', '標準のRP上限。手番終了時に残ったAPから上限まで補充され、防御・回避・迎撃などに使う。'],
+    ['ce', '呪力', '戦闘開始時の標準CE。術式や一部の反応・能力に消費する。'],
+    ['mov', '移動力', '経路コストを移動APに換算する基礎値。経路コストをMOVで割り、切り上げた分のAPを使う。']
+];
+const encyclopediaResourceNames = {
+    focus: '集中', blood: '血液（BL）', weapon: '装備', throat: '喉耐久',
+    medicineUses: 'のど薬の使用回数', revived: '核による復帰'
+};
 
 function encyclopediaClassification(entry) {
     return [MAHITO, JOGO, HANAMI].includes(entry.id) ? '特級呪霊' : '';
@@ -742,13 +759,6 @@ main:has(> #titleExtra:not([hidden]) > .ct-codex) > h1 { display: none; }
 .ct-codex .ct-codex-card-art .unit-art { display: block; height: 100%; width: 100%; max-width: 100%; max-height: 100%; object-fit: contain; }
 .ct-codex .ct-codex-card-art span.unit-art { display: grid; place-items: center; font-size: 33px; }
 .ct-codex .ct-codex-empty { color: var(--codex-muted); grid-column: 1 / -1; padding: 17px; }
-.ct-codex .ct-codex-details {
-    background: #171625; border: 1px solid #68578e; border-radius: 12px; color: var(--codex-ink);
-    margin: auto; max-height: 82dvh; max-width: min(90vw, 630px); overflow: auto; padding: 14px; width: 100%;
-}
-.ct-codex .ct-codex-details:not([open]) { display: none; }
-.ct-codex .ct-codex-details::backdrop { background: #090810cf; }
-.ct-codex .ct-codex-details .unit-art { display: block; height: 120px; max-width: 100%; object-fit: contain; width: 100%; }
 @media (min-width: 820px) and (min-height: 520px) {
     main:has(> #titleExtra:not([hidden]) > .ct-codex) { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
     main:has(> #titleExtra:not([hidden]) > .ct-codex) > .title-back { align-self: flex-start; }
@@ -767,6 +777,91 @@ main:has(> #titleExtra:not([hidden]) > .ct-codex) > h1 { display: none; }
 }
 `;
 
+const encyclopediaProfileCSS = `
+.ct-codex [hidden] { display: none !important; }
+.ct-codex .ct-profile { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.ct-codex .ct-profile-toolbar { align-items: center; display: flex; gap: 14px; margin-bottom: 12px; }
+.ct-codex .ct-profile-toolbar h2 { font-size: clamp(22px, 2.7vw, 31px); }
+.ct-codex .ct-profile-columns {
+    display: grid; flex: 1; gap: 12px; grid-template-areas: "stats art legacy";
+    grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 3fr); min-height: 0;
+}
+.ct-codex .ct-profile-stats, .ct-codex .ct-profile-art, .ct-codex .ct-profile-legacy {
+    background: linear-gradient(145deg, #211b31, #121624 76%); border: 1px solid var(--codex-edge);
+    border-radius: 12px; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 12px;
+    scrollbar-color: #635378 #171727;
+}
+.ct-codex .ct-profile-stats { grid-area: stats; }
+.ct-codex .ct-profile-art { display: flex; flex-direction: column; grid-area: art; overflow: hidden; text-align: center; }
+.ct-codex .ct-profile-legacy { grid-area: legacy; }
+.ct-codex .ct-profile-stats h3 { font: 700 clamp(21px, 2.65vw, 34px)/1.12 Georgia, "Yu Mincho", serif; }
+.ct-codex .ct-profile-stats .ct-profile-classification { color: var(--codex-purple); font-size: 13px; margin-top: 5px; }
+.ct-codex .ct-profile-stats h4 { color: var(--codex-muted); font-size: 13px; margin: 11px 0 5px; }
+.ct-codex .ct-profile-stat-list { display: grid; gap: 3px; margin: 0; }
+.ct-codex .ct-profile-stat-row {
+    align-items: center; background: #131420; border: 1px solid #34344a; border-radius: 6px;
+    display: grid; gap: 5px; grid-template-columns: minmax(0, 1fr) auto; min-height: 32px; padding-right: 7px;
+}
+.ct-codex .ct-profile-stat-row:has(button[aria-pressed="true"]) { border-color: #8972b8; }
+.ct-codex .ct-profile-stat-row dd { font-size: 15px; font-variant-numeric: tabular-nums; font-weight: 700; margin: 0; }
+.ct-codex .ct-profile-stat-row button {
+    align-items: center; background: none; border: 0; color: var(--codex-ink); display: grid;
+    font-size: 11px; gap: 5px; grid-template-columns: 39px minmax(0, 1fr); min-height: 31px; padding: 3px 6px;
+    text-align: left; width: 100%;
+}
+.ct-codex .ct-profile-stat-row button span:first-child { color: var(--codex-mint); font-size: 11px; font-weight: 800; }
+.ct-codex .ct-profile-help {
+    background: #211c31; border: 1px solid #514163; border-radius: 6px; color: var(--codex-muted);
+    display: grid; font-size: 12px; gap: 2px; line-height: 1.45; margin-top: 7px; min-height: 50px; padding: 6px;
+}
+.ct-codex .ct-profile-help strong { color: var(--codex-purple); }
+.ct-codex .ct-profile-resources { display: grid; font-size: 12px; gap: 5px; margin: 0; }
+.ct-codex .ct-profile-resources div { display: flex; gap: 8px; justify-content: space-between; }
+.ct-codex .ct-profile-resources dd { color: var(--codex-mint); font-weight: 700; margin: 0; text-align: end; }
+.ct-codex .ct-profile-art .ct-codex-portrait { flex: 1; }
+.ct-codex .ct-profile-art .ct-codex-portrait::before { height: min(74%, 260px); }
+.ct-codex .ct-profile-art strong {
+    color: var(--codex-ink); font: 700 clamp(27px, 4vw, 47px)/1.15 Georgia, "Yu Mincho", serif;
+    letter-spacing: .07em; padding: 8px 0; text-shadow: 0 0 16px #a087df59;
+}
+.ct-codex .ct-profile-navigation { align-items: center; display: grid; gap: 6px; grid-template-columns: auto 1fr auto; }
+.ct-codex .ct-profile-navigation output { color: var(--codex-muted); font-size: 12px; }
+.ct-codex .ct-profile-legacy h3 { border-bottom: 1px solid var(--codex-edge); font-size: 18px; margin-bottom: 9px; padding-bottom: 7px; }
+.ct-codex .ct-profile-legacy p { color: var(--codex-muted); font-size: 13px; line-height: 1.55; margin: 0 0 8px; }
+.ct-codex .ct-profile-legacy .ct-profile-skill {
+    background: #141624; border: 1px solid #34344a; border-radius: 6px; padding: 6px 8px;
+}
+.ct-codex .ct-profile-skill strong { color: var(--codex-ink); display: block; font-size: 13px; }
+.ct-codex .ct-profile-skill span { font-size: 11px; }
+@media (min-width: 820px) and (min-height: 520px) {
+    .ct-codex .ct-profile-toolbar button { flex-shrink: 0; }
+}
+@media (max-width: 819px), (max-height: 519px) {
+    .ct-codex .ct-profile-columns { grid-template-areas: "art" "stats" "legacy"; grid-template-columns: minmax(0, 1fr); }
+    .ct-codex .ct-profile-art .ct-codex-portrait { flex: auto; }
+    .ct-codex .ct-profile-stat-row button { min-height: 44px; }
+}
+`;
+
+function encyclopediaProfileStats(entry) {
+    return encyclopediaStatHelp.map(([key, label, explanation]) => ({
+        key, label, explanation, value: key === 'cost' ? entry.cost : entry.stats[key]
+    }));
+}
+
+function encyclopediaProfileResources(entry) {
+    return entry.resources.filter(resource => Object.hasOwn(encyclopediaResourceNames, resource.id)).map(resource => ({
+        label: encyclopediaResourceNames[resource.id],
+        value: resource.labels?.[resource.initial] ?? (typeof resource.initial === 'boolean'
+            ? (resource.initial ? '使用済み' : '未使用') : resource.initial ?? '—')
+    }));
+}
+
+function encyclopediaProfileNeighbor(keys, key, offset) {
+    const index = keys.indexOf(key);
+    return index === -1 ? null : keys[index + offset] ?? null;
+}
+
 function mountEncyclopediaList(host, renderLegacyDetails) {
     if (typeof getEncyclopediaData !== 'function') return false;
     const catalog = getEncyclopediaData();
@@ -779,7 +874,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         ? classifications.map(value => `<option value="${escape(value || 'unclassified')}">${escape(value || '分類情報なし')}</option>`).join('') : '';
     host.innerHTML = `
         <section class="ct-codex" aria-labelledby="ctCodexTitle">
-            <style>${encyclopediaListCSS}</style>
+            <style>${encyclopediaListCSS}${encyclopediaProfileCSS}</style>
             <header class="ct-codex-heading">
                 <h2 id="ctCodexTitle">キャラクター図鑑</h2>
                 <output class="ct-codex-count" aria-live="polite"></output>
@@ -804,10 +899,28 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
                     <div class="ct-codex-grid"></div>
                 </section>
             </div>
-            <dialog class="ct-codex-details" aria-label="キャラクター詳細">
-                <button type="button" data-close-details>詳細を閉じる</button>
-                <div class="ct-codex-legacy"></div>
-            </dialog>
+            <section class="ct-profile" aria-labelledby="ctProfileTitle" hidden>
+                <div class="ct-profile-toolbar">
+                    <button type="button" data-close-details>‹ 一覧へ</button>
+                    <h2 id="ctProfileTitle" tabindex="-1">キャラクター詳細</h2>
+                </div>
+                <div class="ct-profile-columns">
+                    <section class="ct-profile-stats" aria-label="基本情報"></section>
+                    <section class="ct-profile-art" aria-label="立ち絵とキャラクター切り替え">
+                        <div class="ct-codex-portrait" aria-hidden="true"></div>
+                        <strong aria-hidden="true"></strong>
+                        <div class="ct-profile-navigation">
+                            <button type="button" data-profile-step="-1">‹ 前へ</button>
+                            <output></output>
+                            <button type="button" data-profile-step="1">次へ ›</button>
+                        </div>
+                    </section>
+                    <section class="ct-profile-legacy" aria-labelledby="ctProfileLegacyTitle">
+                        <h3 id="ctProfileLegacyTitle">技・能力情報</h3>
+                        <div class="ct-profile-content"></div>
+                    </section>
+                </div>
+            </section>
         </section>`;
 
     const root = host.querySelector('.ct-codex');
@@ -816,7 +929,16 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     const preview = root.querySelector('.ct-codex-preview');
     const count = root.querySelector('.ct-codex-count');
     const direction = root.querySelector('[data-direction]');
-    const dialog = root.querySelector('dialog');
+    const listHeader = root.querySelector('.ct-codex-heading');
+    const listLayout = root.querySelector('.ct-codex-layout');
+    const detail = root.querySelector('.ct-profile');
+    const profileStats = detail.querySelector('.ct-profile-stats');
+    const profilePortrait = detail.querySelector('.ct-codex-portrait');
+    const profileArtName = detail.querySelector('.ct-profile-art > strong');
+    const profilePrevious = detail.querySelector('[data-profile-step="-1"]');
+    const profileNext = detail.querySelector('[data-profile-step="1"]');
+    const profilePosition = detail.querySelector('output');
+    const profileContent = detail.querySelector('.ct-profile-content');
     const cards = new Map(entries.map(entry => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -829,6 +951,10 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     }));
     let selected = null;
     let descending = false;
+    let visibleKeys = [];
+    let detailKey = null;
+    let detailStats = [];
+    let listScroll = {grid: 0, page: 0};
 
     function select(key) {
         if (key === selected && preview.firstElementChild) return;
@@ -857,6 +983,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         const visible = filterEncyclopediaRoster(entries, {
             query: query.value, sort: sort.value, descending, cost: cost.value, classification: classification?.value ?? ''
         });
+        visibleKeys = visible.map(entry => entry.key);
         direction.disabled = !Object.hasOwn(encyclopediaSortFields, sort.value);
         direction.textContent = descending && !direction.disabled ? '降順' : '昇順';
         grid.replaceChildren(...visible.map(entry => cards.get(entry.key)));
@@ -865,14 +992,90 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         select(visible.some(entry => entry.key === selected) ? selected : visible[0]?.key ?? null);
     }
 
+    function showStatHelp(key) {
+        const stat = detailStats.find(item => item.key === key);
+        if (!stat) return;
+        profileStats.querySelectorAll('[data-profile-stat]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.profileStat === key));
+        });
+        profileStats.querySelector('.ct-profile-help strong').textContent = `${stat.key.toUpperCase()} · ${stat.label}`;
+        profileStats.querySelector('.ct-profile-help span').textContent = stat.explanation;
+    }
+
+    function renderProfile(key, artwork) {
+        const entry = catalog.getCharacter(key);
+        if (!entry) return;
+        detailKey = key;
+        detailStats = encyclopediaProfileStats(entry);
+        const classification = encyclopediaClassification(entry);
+        const resources = encyclopediaProfileResources(entry);
+        profileStats.innerHTML = `
+            <h3>${escape(entry.name)}</h3>
+            ${classification ? `<p class="ct-profile-classification">${escape(classification)}</p>` : ''}
+            <h4>標準ステータス</h4>
+            <dl class="ct-profile-stat-list">${detailStats.map(stat => `
+                <div class="ct-profile-stat-row">
+                    <dt><button type="button" data-profile-stat="${stat.key}" aria-controls="ctProfileHelp" aria-pressed="false"><span>${stat.key.toUpperCase()}</span><span>${stat.label}</span></button></dt>
+                    <dd data-profile-value="${stat.key}">${stat.value ?? '—'}</dd>
+                </div>`).join('')}</dl>
+            <div class="ct-profile-help" id="ctProfileHelp" aria-live="polite"><strong></strong><span></span></div>
+            ${resources.length ? `<h4>固有リソース・初期状態</h4><dl class="ct-profile-resources">${resources.map(resource =>
+                `<div><dt>${escape(resource.label)}</dt><dd>${escape(resource.value)}</dd></div>`).join('')}</dl>` : ''}`;
+        showStatHelp('hp');
+        if (artwork) profilePortrait.replaceChildren(artwork);
+        else profilePortrait.innerHTML = catalog.getArtwork(key, 'portrait') ?? '';
+        profileArtName.textContent = entry.name;
+        profileContent.innerHTML = renderLegacyDetails(key, true);
+        // A cached B-2 HTML entry may still supply the full legacy panel.
+        const cachedDetails = profileContent.querySelector('details');
+        if (cachedDetails) {
+            cachedDetails.open = true;
+            cachedDetails.querySelector('.unit-art')?.remove();
+            profileContent.replaceChildren(cachedDetails);
+        }
+        profileStats.scrollTop = 0;
+        profileContent.parentElement.scrollTop = 0;
+        profilePrevious.disabled = encyclopediaProfileNeighbor(visibleKeys, key, -1) === null;
+        profileNext.disabled = encyclopediaProfileNeighbor(visibleKeys, key, 1) === null;
+        profilePosition.textContent = `${visibleKeys.indexOf(key) + 1} / ${visibleKeys.length}`;
+    }
+
+    function openProfile() {
+        if (selected === null) return;
+        listScroll = {grid: grid.scrollTop, page: window.scrollY};
+        const artwork = preview.querySelector('.ct-codex-portrait')?.firstElementChild;
+        listHeader.hidden = listLayout.hidden = true;
+        detail.hidden = false;
+        renderProfile(selected, artwork);
+        window.scrollTo(0, 0);
+        root.querySelector('#ctProfileTitle').focus({preventScroll: true});
+    }
+
+    function closeProfile() {
+        const artwork = detailKey === selected ? profilePortrait.firstElementChild : null;
+        detail.hidden = true;
+        listHeader.hidden = listLayout.hidden = false;
+        const portrait = preview.querySelector('.ct-codex-portrait');
+        if (artwork) portrait.replaceChildren(artwork);
+        else portrait.innerHTML = catalog.getArtwork(selected, 'portrait') ?? '';
+        profilePortrait.replaceChildren();
+        profileContent.replaceChildren();
+        detailKey = null;
+        grid.scrollTop = listScroll.grid;
+        window.scrollTo(0, listScroll.page);
+        preview.querySelector('[data-details]')?.focus({preventScroll: true});
+    }
+
     form.addEventListener('submit', event => event.preventDefault());
     form.elements.query.addEventListener('input', update);
     form.addEventListener('change', event => {
         if (event.target.tagName === 'SELECT') update();
     });
-    dialog.addEventListener('close', () => {
-        dialog.querySelector('.ct-codex-legacy').replaceChildren();
-        preview.querySelector('[data-details]')?.focus();
+    root.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && detailKey !== null) {
+            event.preventDefault();
+            closeProfile();
+        }
     });
     root.addEventListener('click', event => {
         const button = event.target.closest('button');
@@ -887,21 +1090,15 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         } else if (button === direction) {
             descending = !descending;
             update();
-        } else if (button.hasAttribute('data-details') && selected !== null) {
-            const legacy = dialog.querySelector('.ct-codex-legacy');
-            legacy.innerHTML = renderLegacyDetails(selected);
-            const details = legacy.querySelector('details');
-            if (details) details.open = true;
-            if (typeof dialog.showModal === 'function') dialog.showModal();
-            else dialog.setAttribute('open', '');
-            dialog.querySelector('[data-close-details]').focus();
+        } else if (button.hasAttribute('data-details')) {
+            openProfile();
         } else if (button.hasAttribute('data-close-details')) {
-            if (typeof dialog.close === 'function') dialog.close();
-            else {
-                dialog.removeAttribute('open');
-                dialog.querySelector('.ct-codex-legacy').replaceChildren();
-                preview.querySelector('[data-details]')?.focus();
-            }
+            closeProfile();
+        } else if (button.hasAttribute('data-profile-step')) {
+            const key = encyclopediaProfileNeighbor(visibleKeys, detailKey, Number(button.dataset.profileStep));
+            if (key !== null) renderProfile(key);
+        } else if (button.hasAttribute('data-profile-stat')) {
+            showStatHelp(button.dataset.profileStat);
         }
     });
     update();
