@@ -408,6 +408,130 @@ const getEncyclopediaData = (() => {
         ['25', ['transfigured'], '改造人間の寿命', '召喚から期限到達または所有者が戦闘不能', '消滅。生存個体がなく召喚のCDを満たせば再召喚可', '35T', '同じ所有者に生存1体まで。勝敗判定の生存数から除外', 'curseAction / curseTick / dead']
     ];
 
+    // Presentation notes for branches that have no separate combat-data row.
+    // Costs and cooldowns for related skills are resolved through the catalog.
+    const abilityGuides = {
+        '01': {category: '攻撃時', overview: '近接命中で集中をため、黒閃の命中後に能力を強化する。', highlight: '集中3で黒閃解禁',
+            timing: '攻撃の効果を解決するとき。強化の残り回数は手番終了時に減る。',
+            target: '虎杖悠仁・釘崎野薔薇・七海建人自身。集中の加算は最終対象との距離1が条件。',
+            update: '集中は上限3。黒閃の対象が残っていれば、集中を0にして強化の残り回数を3にする。',
+            interaction: '七海の呪力割引と黒閃の割引は同時に成立しても一重。強化の回数は発動した手番の終了時から減る。', skills: ['0:3', '2:5', '3:3']},
+        '02': {category: '条件発動', overview: '反撃で集中を増やし、真人の呪力による肩代わりを受けずに攻撃できる。', highlight: '反撃で集中+1',
+            timing: '反撃ダメージの解決時。または真人への攻撃の被ダメージ計算時。',
+            target: '集中は虎杖自身。肩代わりの無効化は真人が虎杖から攻撃を受けたとき。',
+            interaction: '反撃には通常の反撃成立条件が必要。肩代わりを無視しても真人の通常ガードなどは適用される。'},
+        '03': {category: '特殊ルール', overview: '伏黒の式神の召喚数を管理し、玉犬の力を渾へ引き継ぐ。', highlight: '生存式神 最大2体／領域内で3体',
+            timing: '召喚対象を選ぶとき。玉犬の継承は戦闘不能判定時。',
+            target: '伏黒が所有する玉犬・鵺。渾へ継承するときは生き残った玉犬をその場で変える。',
+            update: '継承前のHP割合を新しい最大HPに適用し、切り捨て・最低1。AP・RPは新しい上限までに収め、位置・CTを維持。',
+            removal: '伏黒が戦闘不能になると所有する式神も消滅する。',
+            interaction: '死亡した玉犬がいると白・黒は召喚できない。渾の直接召喚は死亡犬がちょうど1体かつ渾が未登録のとき。鵺は領域外では生存1体までで、死亡記録があると再召喚不可。', skills: ['1:1', '1:2', '1:3', '1:4']},
+        '04': {category: '条件発動', overview: '固定された領域で術式と式神を強化し、敵の移動を重くする。', highlight: '5×5・25ティック',
+            timing: '発動時に領域を作り、攻撃の威力計算・敵の移動経路探索・式神召喚時に判定する。',
+            target: '発動地点を中心とする縦横±2マス。領域内の伏黒とその式神、領域内を通る敵の移動経路。',
+            removal: '25ティックで効果終了。伏黒の移動によって領域の中心は移動しない。',
+            interaction: '領域内の伏黒は生存式神上限3体。領域を出ても既存の式神を即座に整理する処理はない。', skills: ['1:7']},
+        '05': {category: '特殊ルール', overview: '設置した釘を簪と迎撃簪の起点にする。', highlight: '所有者ごとに最大6本',
+            timing: '釘設置時、簪の攻撃解決時、敵が迎撃圏へ移動したとき。',
+            target: '自身が設置した釘。簪の攻撃範囲は釘の位置と上下左右1マスで、味方や自身も範囲に入る。',
+            update: '同じマスにも設置可能。上限を超えると最も古い自分の釘を除去する。',
+            removal: '簪や迎撃簪の解決で消費する。簪では指定地点にある自分の釘をまとめて除去する。', skills: ['2:2', '2:3']},
+        '06': {category: '攻撃時', overview: '釘飛ばしで印を付け、共鳴りの対象にする。', highlight: '印30ティック',
+            timing: '釘飛ばしの命中時、共鳴りの対象指定・効果解決時。',
+            target: '釘飛ばしが命中したユニット。印のある対象に共鳴りを使える。',
+            removal: '自然失効、または共鳴り命中時に消える。',
+            interaction: '釘飛ばしをガードしても印は付く。共鳴りは回避不可だがガードは可能。', skills: ['2:1', '2:4']},
+        '07': {category: '条件発動', overview: '戦闘が100ティックに達すると、行動ポイント・威力・呪力消費に補正がかかる。', highlight: '100ティック以降',
+            timing: '手番開始時のAP補充、威力計算、技・迎撃の呪力消費計算。',
+            target: '七海建人自身。AP+1は手番開始時、威力・呪力補正は該当する計算時に判定。',
+            interaction: '離脱迎撃の呪力にも適用。黒閃との呪力割引は重複しない。'},
+        '08': {category: '被攻撃時', overview: '通常ガードと、押し出しなどで起きた衝突のダメージを抑える。', highlight: '通常ガード後0.4倍',
+            timing: '通常ガード成立後のダメージ計算、または強制移動による衝突時。',
+            target: '東堂葵自身が受ける該当ダメージ。',
+            resource: '通常ガードはRP1。衝突の半減自体には追加消費なし。',
+            interaction: '衝突の半減はガードの0.4倍とは別の処理。'},
+        '09': {category: '条件発動', overview: '術を使い、自身の物理・術式への防御を強化する。', highlight: 'DEF・RES ×1.3',
+            timing: '呪力強化を使った直後から、該当する防御計算に適用する。',
+            target: '東堂葵自身。', removal: '25ティックで失効するか、先に次の自手番が始まると解除される。', skills: ['4:3']},
+        '10': {category: '行動終了時', overview: '発動後しばらく、物理戦闘と移動を強化する。', highlight: 'SPD ×1.25／MOV +1',
+            timing: '発動直後から有効。発動した手番を含め、加茂の手番終了ごとに残り回数が1減る。',
+            target: '加茂憲紀自身。威力と防御の補正は物理の計算に限る。',
+            removal: '残り回数が0になると終了する。', skills: ['5:1']},
+        '11': {category: 'リソース連動', overview: '赤血操術の一部は呪力のほかに血液を消費する。', highlight: '血液100から開始',
+            timing: '血液を必要とする技の使用可否判定と消費時。',
+            target: '加茂憲紀自身。血液を使うのは赤縛・苅祓・穿血。',
+            interaction: '赤縛の血液消費と拘束時間は別。血液が足りなくても、血液を使わない技は他の条件を満たせば使用可能。', skills: ['5:2', '5:3', '5:4']},
+        '12': {category: '形態変化', overview: '装備によって呪具攻撃の威力・射程と使える技が変わる。', highlight: '薙刀 → 游雲 → 刀',
+            timing: '戦闘開始時は薙刀。呪具切り替えの使用時、攻撃の対象指定・威力計算時に判定。',
+            target: '禪院真希自身の装備と呪具攻撃。薙刀・游雲・刀で威力補正は順に×1・×1.3・×1.1。',
+            update: '切り替えるごとに循環する。対ユニットの呪具攻撃の射程は薙刀2、游雲・刀1。',
+            interaction: '位置交換では能動版の不義遊戯から除外されるが、反応版では対象に選べる。木根を攻撃する場合は先に木根の対象条件が適用される。', skills: ['8:0', '8:1']},
+        '13': {category: 'リソース連動', overview: '呪言は喉を消耗し、巻き込む人数が増えるほど術者の反動も大きくなる。', highlight: '追加対象1体ごとに喉−6',
+            timing: '呪言を解決するとき。対象がいなくても基礎分は消費する。',
+            target: '狗巻棘自身の喉耐久とHP。ガードしたユニットも消費計算の対象数に含む。',
+            resource: '喉消費の基礎は動くな8、止まれ12、眠れ20、ぶっとべ15、潰れろ25。HP反動は計算上の喉消費を5で割って切り上げる。',
+            interaction: '喉25以下ではAP4以上の呪言が使えない。喉が0でものど薬や打撃は別の使用条件で判定する。', skills: ['9:6']},
+        '14': {category: '形態変化', overview: '通常形態とゴリラ形態を切り替える。', highlight: 'ゴリラ形態で専用技を解禁',
+            timing: '核切り替えを使ったとき。戦闘開始時は通常形態。',
+            target: 'パンダ自身。物理攻撃力・物理防御力・術式防御力・行動速度を切り替える。',
+            update: '通常へ戻すと4項目を通常形態の固定値に戻す。他の数値は保持する。',
+            interaction: '激震掌・ゴリラ連撃はゴリラ形態のみ。形態の定数で開発版の調整値を置換する。', skills: ['10:3']},
+        '15': {category: '条件発動', overview: '一度だけ、戦闘不能になる場面から復帰する。', highlight: '最大HPの25%で復帰',
+            timing: '初回のHP0以下を戦闘不能判定で検出したとき。',
+            target: 'パンダ自身。',
+            interaction: '自動発動。核切り替えの使用とは別で、復帰時に形態や残りの資源をリセットする処理はない。'},
+        '16': {category: '被攻撃時', overview: '対象となる攻撃ダメージの一部を、真人の残り呪力で肩代わりする。', highlight: 'ガード後のダメージから最大40%',
+            timing: 'ガードによる補正と切り捨ての後、HPから攻撃ダメージを引く前。',
+            target: '真人自身。虎杖からの攻撃、術式、直接HPを減らす効果には適用しない。',
+            resource: '肩代わりしたダメージ1につきCE1。実際の肩代わりは40%切り捨て・残CE・ダメージから1を引いた値のうち最小。',
+            interaction: '呪力を使う防御反応を選んだ場合は支払い後のCEで判定する。肩代わりの消費は呪いの種子の対象になる。'},
+        '17': {category: '攻撃時', overview: '無為転変で魂損傷を重ね、次の無為転変を強化する。', highlight: '最大3段階／1段階につき+8',
+            timing: '命中時に付与する。加算は今回付与する段階を含めず、その攻撃の威力計算で行う。',
+            target: '無為転変をガードせず、生き残った対象。',
+            removal: '更新されずに40ティック経過すると有効段階が失効する。',
+            interaction: '追加ダメージもガード時に軽減される。花畑の基本威力低下は魂損傷の固定加算には適用されない。', skills: ['11:4']},
+        '18': {category: '攻撃時', overview: '一部の炎の技をガードせずに受けると、一定間隔でHPが減る。', highlight: '5の倍数ティックに4ダメージ',
+            timing: '攻撃解決時に付与する。ダメージは火傷中に戦闘時間が5の倍数を通過したとき。',
+            target: '対象技に当たり、ガードせず生き残ったユニット。範囲攻撃の誤射でも付く。',
+            removal: '期限に達すると加算ダメージは止まる。',
+            interaction: '火礫蟲は火傷を付与しない。設置火山や炎熱迎撃による火傷にも同じ期限処理を使う。'},
+        '19': {category: '特殊ルール', overview: '敵の進入に反応して、設置した火山が周囲を攻撃する。', highlight: '同時2基／設置30ティック',
+            timing: '通常移動・回避・跳躍などで敵が設置マスに到達したとき。',
+            target: '火山のマスと上下左右1マス。敵味方を区別せず、所有者も対象になり得る。',
+            removal: '噴火で消費、設置から30ティックで期限切れ、または所有者が倒れると無効。',
+            interaction: '設置噴火に専用のガード・反撃は発生しない。押し出し・位置交換では進入判定を行わない。', skills: ['12:4']},
+        '20': {category: '攻撃時', overview: '根で移動を制限する。対象には根の拘束を連続で受けない期間がある。', highlight: '能動8／迎撃5ティック',
+            timing: '根の拘束と根の迎撃の解決時。ガードしていない生存対象で、根による再付与制限中でない場合。',
+            target: '技または迎撃が命中したユニット。',
+            update: '根による再付与は20ティック制限。既存の拘束の期限と新しい期限の長い方を残す。',
+            interaction: '拘束は通常移動・回避・跳躍を制限する。攻撃や押し出しなどの強制移動は止めない。', skills: ['13:2']},
+        '21': {category: 'リソース連動', overview: '種子が付いた対象は、呪力を使うとHPを失う。', highlight: '1回最大8HP／HP1未満にならない',
+            timing: '技の解決で付着し、その後の対象の呪力消費ごとに判定する。',
+            target: '呪いの種子をガードせず、生き残ったユニット。',
+            resource: '消費CEの半分を切り上げたHPを失う。1回8HPが上限で、HP1は残る。',
+            removal: '付着から25ティック。期限内の再付着は延長しない。',
+            interaction: 'CE消費0なら発動しない。呪力を使う反応と真人の肩代わりにも適用される。', skills: ['13:3']},
+        '22': {category: '特殊ルール', overview: '攻撃で破壊できる障害物を作り、通路と射線を遮る。', highlight: 'HP35／同時2個',
+            timing: '空きマスに木根生成を使ったとき。',
+            target: '射線が通る設置マス。木根はDEF・RES各10の対象として単体ダメージ技で攻撃できる。',
+            removal: '設置から25ティックで期限切れ、HP0で破壊、または所有者が倒れると無効。',
+            interaction: '射線、通常移動、強制移動を遮る。木根を攻撃しても技の付随効果や反応は発生しない。', skills: ['13:4']},
+        '23': {category: '条件発動', overview: '発動時に範囲内にいる敵の基本威力を下げる。', highlight: '基本威力 ×0.8／15ティック',
+            timing: '花畑の発動時に状態を付与し、その後の対象の威力計算で適用する。',
+            target: '指定マスと上下左右1マスにいる敵。範囲判定は発動時の一度だけ。',
+            update: '期限内の再適用は延長しない。設置物は残らず、重ねがけで倍率も増えない。',
+            interaction: '通常反撃と逕庭拳の追撃にもかかる。魂損傷の加算値、衝突、火傷などの固定値は別処理。', skills: ['13:5']},
+        '24': {category: '特殊ルール', overview: '召喚された鵺は、通常移動で地形を越えやすい。', highlight: '壁を通過できる',
+            timing: '鵺の通常移動の経路とAPを計算するとき。',
+            target: '鵺自身の経路。森林・瓦礫の追加コストを受けない。',
+            interaction: '壁の上に停止はできない。木根は通過できない。'},
+        '25': {category: '特殊ルール', overview: '改造人間は時間経過や召喚者の戦闘不能で消滅する。', highlight: '35ティック／同時1体',
+            timing: '戦闘時間を進めるとき、または戦闘不能を判定するとき。',
+            target: '真人が召喚した改造人間。',
+            removal: '召喚から35ティック経過、または所有者が戦闘不能で消滅する。',
+            interaction: '生存個体がいなければ、関連技の使用条件を満たした後に再召喚できる。勝敗の生存数には数えない。', skills: ['11:5']}
+    };
+
     // Legacy timings and contextual rules live inside combat branches. This
     // table describes those branches without rewriting the combat definitions.
     const legacyCooldown = {resonance: 15, rubble: 20, line: 15};
@@ -581,7 +705,8 @@ const getEncyclopediaData = (() => {
         const abilities = abilityRows.map(([number, owners, name, trigger, effect, duration, limit, source]) => ({
             id: number, owners: [...owners], name, trigger, effect, duration, limit, source,
             exceptions: limit,
-            cost: number === '16' ? {cePerMitigatedDamage: 1} : null
+            cost: number === '16' ? {cePerMitigatedDamage: 1} : null,
+            guide: abilityGuides[number] ?? null
         }));
         const reactions = collectReactions();
         const units = originalD.flatMap((row, id) => {
@@ -833,6 +958,42 @@ const encyclopediaProfileCSS = `
 }
 .ct-codex .ct-profile-skill strong { color: var(--codex-ink); display: block; font-size: 13px; }
 .ct-codex .ct-profile-skill span { font-size: 11px; }
+.ct-codex .ct-profile-info-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin: 0 0 9px; }
+.ct-codex .ct-profile-info-modes button {
+    background: #171627; border-color: #463c5d; color: var(--codex-muted); font-size: 12px;
+    min-height: 44px; padding: 3px;
+}
+.ct-codex .ct-profile-info-modes button[aria-pressed="true"] { background: #302441; border-color: #9e82de; color: var(--codex-ink); }
+.ct-codex .ct-ability-card, .ct-codex .ct-ability-resource {
+    background: #151725; border: 1px solid #3a3652; border-radius: 8px; margin: 0 0 8px; overflow: hidden;
+}
+.ct-codex .ct-ability-card[open] { border-color: #796099; }
+.ct-codex .ct-ability-card summary {
+    cursor: pointer; display: grid; gap: 3px; list-style: none; padding: 9px 25px 9px 9px; position: relative;
+}
+.ct-codex .ct-ability-card summary::-webkit-details-marker { display: none; }
+.ct-codex .ct-ability-card summary::after {
+    color: var(--codex-purple); content: "+"; font-size: 17px; line-height: 1; position: absolute; right: 8px; top: 9px;
+}
+.ct-codex .ct-ability-card[open] summary::after { content: "−"; }
+.ct-codex .ct-ability-card summary:focus-visible { outline: 2px solid var(--codex-mint); outline-offset: -2px; }
+.ct-codex .ct-ability-category { color: var(--codex-purple); font-size: 11px; font-weight: 700; }
+.ct-codex .ct-ability-card summary strong { color: var(--codex-ink); font-size: 15px; }
+.ct-codex .ct-ability-highlight { color: var(--codex-mint); font-size: 12px; font-weight: 700; }
+.ct-codex .ct-ability-overview, .ct-codex .ct-ability-facts dd, .ct-codex .ct-ability-resource dd {
+    color: #cbd0e3; font-size: 12px; line-height: 1.55; margin: 0; overflow-wrap: anywhere;
+}
+.ct-codex .ct-ability-facts, .ct-codex .ct-ability-links { border-top: 1px solid #3a3652; margin: 0; padding: 8px 9px; }
+.ct-codex .ct-ability-facts div + div, .ct-codex .ct-ability-resource div + div { margin-top: 7px; }
+.ct-codex .ct-ability-facts dt, .ct-codex .ct-ability-resource dt, .ct-codex .ct-ability-links > strong { color: var(--codex-purple); font-size: 11px; font-weight: 700; }
+.ct-codex .ct-ability-links ul { display: grid; gap: 5px; list-style: none; margin: 5px 0 0; padding: 0; }
+.ct-codex .ct-ability-links li { display: grid; gap: 2px; }
+.ct-codex .ct-ability-links b { color: var(--codex-ink); font-size: 12px; }
+.ct-codex .ct-ability-links li span { color: var(--codex-muted); font-size: 11px; }
+.ct-codex .ct-ability-resource { padding: 8px 9px; }
+.ct-codex .ct-ability-systems h4 { color: var(--codex-ink); font-size: 14px; margin: 13px 0 7px; }
+.ct-codex .ct-ability-resources h4 { color: var(--codex-ink); font-size: 14px; margin: 13px 0 7px; }
+.ct-codex .ct-ability-resource .ct-ability-resource-title { color: var(--codex-mint); font-size: 13px; }
 @media (min-width: 820px) and (min-height: 520px) {
     .ct-codex .ct-profile-toolbar button { flex-shrink: 0; }
 }
@@ -860,6 +1021,91 @@ function encyclopediaProfileResources(entry) {
 function encyclopediaProfileNeighbor(keys, key, offset) {
     const index = keys.indexOf(key);
     return index === -1 ? null : keys[index + offset] ?? null;
+}
+
+const encyclopediaResourceGuides = {
+    focus: '最終対象との距離1で技が命中すると+1。虎杖の反撃でも+1。3に達すると黒閃を使用でき、黒閃が命中したとき0に戻る。空振りでは維持する。',
+    blood: '赤縛・苅祓・穿血の使用で減る。必要量が足りない技は使えない。戦闘中に自然回復する処理はない。',
+    weapon: '呪具切り替えで薙刀・游雲・刀を順に切り替える。呪具攻撃の実効射程・威力と、使用可能な技が装備で変わる。',
+    throat: '呪言の基礎消費に、追加対象1体につき6を加える。HPにも反動がある。のど薬で40回復し、最大100。喉0では呪言不可、25以下ではAP4以上の呪言不可。',
+    medicineUses: 'のど薬を使うと使用回数が1増える。対戦中は残り回数を補充する処理がなく、合計2回まで。',
+    revived: '初回の戦闘不能判定で復帰した時に使用済みになる。以後、同じ戦闘で再発動しない。形態を切り替えても消費状態は戻らない。'
+};
+
+function encyclopediaAbilityView(catalog, entry) {
+    const own = entry?.abilities ?? [];
+    // Surface the summon's rules on the summoner, without rendering summon stats.
+    const inherited = (entry?.summons ?? []).flatMap(key => catalog.getCharacter(key)?.abilities ?? []);
+    const abilities = [...new Set([...own, ...inherited])].map(id => {
+        const ability = catalog.getAbility(id);
+        if (!ability) return null;
+        const guide = ability.guide ?? {};
+        return {
+            ...ability,
+            guide,
+            relatedSkills: (guide.skills ?? []).map(id => catalog.getSkill(id))
+                .filter(skill => skill?.unitId === entry.id)
+        };
+    }).filter(Boolean);
+    const resources = (entry?.resources ?? []).filter(resource => Object.hasOwn(encyclopediaResourceGuides, resource.id))
+        .map(resource => ({
+            label: encyclopediaResourceNames[resource.id],
+            initial: resource.labels?.[resource.initial] ?? (typeof resource.initial === 'boolean'
+                ? (resource.initial ? '使用済み' : '未使用') : resource.initial),
+            limit: resource.limit,
+            description: encyclopediaResourceGuides[resource.id]
+        }));
+    return {abilities, resources};
+}
+
+function renderEncyclopediaAbilities(catalog, entry) {
+    const {abilities, resources} = encyclopediaAbilityView(catalog, entry);
+    const escape = titleEsc;
+    const readable = value => escape(value).replace(/T(\d+)/g, '$1ティック').replace(/(\d+)T/g, '$1ティック');
+    const summary = (label, value) => value == null || value === '' ? ''
+        : `<div><dt>${label}</dt><dd>${readable(value)}</dd></div>`;
+    if (!abilities.length && !resources.length) return '<p>掲載できる固有能力・固有リソースはありません。</p>';
+    const systemCategories = ['特殊ルール', '形態変化'];
+    const renderCard = ability => {
+        const {guide, relatedSkills} = ability;
+        const forms = ability.id === '14' && entry?.forms?.[0]?.changes;
+        return `<details class="ct-ability-card" data-ability="${escape(ability.id)}">
+            <summary>
+                ${guide.category ? `<span class="ct-ability-category">${escape(guide.category)}</span>` : ''}
+                <strong>${escape(ability.name)}</strong>
+                ${guide.highlight ? `<span class="ct-ability-highlight">${readable(guide.highlight)}</span>` : ''}
+                ${guide.overview ? `<span class="ct-ability-overview">${escape(guide.overview)}</span>` : ''}
+            </summary>
+            <dl class="ct-ability-facts">
+                ${summary('発動条件', ability.trigger)}
+                ${summary('タイミング', guide.timing)}
+                ${summary('効果', ability.effect)}
+                ${summary('対象・範囲', guide.target)}
+                ${forms ? summary('ゴリラ形態', Object.entries(forms).map(([key, value]) => `${key.toUpperCase()} ${value}`).join(' / ')) : ''}
+                ${summary('持続', ability.duration)}
+                ${summary('消費・回復', guide.resource)}
+                ${summary('重複・更新', guide.update)}
+                ${summary('解除・失効', guide.removal)}
+                ${summary('制限・例外', ability.limit)}
+                ${summary('相互作用', guide.interaction)}
+            </dl>
+            ${relatedSkills.length ? `<div class="ct-ability-links"><strong>関連技の基本消費</strong><ul>
+                ${relatedSkills.map(skill => `<li><b>${escape(skill.name)}</b><span>AP ${skill.cost.ap ?? '—'} / CE ${skill.cost.ce ?? '—'}${skill.cost.blood ? ` / 血液 ${skill.cost.blood}` : ''}${skill.cooldown?.ticks ? ` / 再使用 ${skill.cooldown.ticks}ティック` : ''}</span></li>`).join('')}
+            </ul></div>` : ''}
+        </details>`;
+    };
+    const regular = abilities.filter(ability => !systemCategories.includes(ability.guide.category));
+    const systems = abilities.filter(ability => systemCategories.includes(ability.guide.category));
+    return regular.map(renderCard).join('') + (systems.length ? `<section class="ct-ability-systems" aria-label="特殊仕様">
+        <h4>特殊仕様</h4>${systems.map(renderCard).join('')}
+    </section>` : '') + (resources.length ? `<section class="ct-ability-resources" aria-label="固有リソース">
+        <h4>固有リソース</h4>
+        ${resources.map(resource => `<dl class="ct-ability-resource">
+            <div><dt class="ct-ability-resource-title">${escape(resource.label)}</dt><dd>${escape(resource.description)}</dd></div>
+            ${summary('初期値', resource.initial)}
+            ${summary('上限', resource.limit)}
+        </dl>`).join('')}
+    </section>` : '');
 }
 
 function mountEncyclopediaList(host, renderLegacyDetails) {
@@ -916,8 +1162,13 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
                         </div>
                     </section>
                     <section class="ct-profile-legacy" aria-labelledby="ctProfileLegacyTitle">
-                        <h3 id="ctProfileLegacyTitle">技・能力情報</h3>
-                        <div class="ct-profile-content"></div>
+                        <h3 id="ctProfileLegacyTitle">キャラクター情報</h3>
+                        <div class="ct-profile-info-modes" role="group" aria-label="表示する情報">
+                            <button type="button" data-profile-info="abilities" aria-controls="ctProfileAbilities" aria-pressed="true">固有能力</button>
+                            <button type="button" data-profile-info="skills" aria-controls="ctProfileSkills" aria-pressed="false">技・能力情報</button>
+                        </div>
+                        <div id="ctProfileAbilities" class="ct-profile-abilities"></div>
+                        <div id="ctProfileSkills" class="ct-profile-content" hidden></div>
                     </section>
                 </div>
             </section>
@@ -939,6 +1190,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     const profileNext = detail.querySelector('[data-profile-step="1"]');
     const profilePosition = detail.querySelector('output');
     const profileContent = detail.querySelector('.ct-profile-content');
+    const profileAbilities = detail.querySelector('.ct-profile-abilities');
     const cards = new Map(entries.map(entry => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -1025,6 +1277,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         if (artwork) profilePortrait.replaceChildren(artwork);
         else profilePortrait.innerHTML = catalog.getArtwork(key, 'portrait') ?? '';
         profileArtName.textContent = entry.name;
+        profileAbilities.innerHTML = renderEncyclopediaAbilities(catalog, entry);
         profileContent.innerHTML = renderLegacyDetails(key, true);
         // A cached B-2 HTML entry may still supply the full legacy panel.
         const cachedDetails = profileContent.querySelector('details');
@@ -1040,6 +1293,15 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         profilePosition.textContent = `${visibleKeys.indexOf(key) + 1} / ${visibleKeys.length}`;
     }
 
+    function showProfileInfo(mode) {
+        const showSkills = mode === 'skills';
+        profileAbilities.hidden = showSkills;
+        profileContent.hidden = !showSkills;
+        detail.querySelectorAll('[data-profile-info]').forEach(button =>
+            button.setAttribute('aria-pressed', String(button.dataset.profileInfo === mode)));
+        profileContent.parentElement.scrollTop = 0;
+    }
+
     function openProfile() {
         if (selected === null) return;
         listScroll = {grid: grid.scrollTop, page: window.scrollY};
@@ -1047,6 +1309,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         listHeader.hidden = listLayout.hidden = true;
         detail.hidden = false;
         renderProfile(selected, artwork);
+        showProfileInfo('abilities');
         window.scrollTo(0, 0);
         root.querySelector('#ctProfileTitle').focus({preventScroll: true});
     }
@@ -1060,6 +1323,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         else portrait.innerHTML = catalog.getArtwork(selected, 'portrait') ?? '';
         profilePortrait.replaceChildren();
         profileContent.replaceChildren();
+        profileAbilities.replaceChildren();
         detailKey = null;
         grid.scrollTop = listScroll.grid;
         window.scrollTo(0, listScroll.page);
@@ -1099,6 +1363,8 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
             if (key !== null) renderProfile(key);
         } else if (button.hasAttribute('data-profile-stat')) {
             showStatHelp(button.dataset.profileStat);
+        } else if (button.hasAttribute('data-profile-info')) {
+            showProfileInfo(button.dataset.profileInfo);
         }
     });
     update();
