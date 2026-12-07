@@ -1033,6 +1033,44 @@ const encyclopediaProfileCSS = `
 .ct-codex .ct-summon-choice button { justify-self: start; margin: 3px 0 0; }
 .ct-codex .ct-summon-facts { padding: 10px; border: 1px solid var(--codex-edge); border-radius: 9px; }
 .ct-codex .ct-summon-facts h4 { margin: 6px 0 10px; }
+.ct-codex .ct-cut-list { display: grid; gap: 8px; }
+.ct-codex .ct-cut-card { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; padding: 9px;
+    border: 1px solid var(--codex-edge); border-radius: 9px; background: #211c34; }
+.ct-codex .ct-cut-thumb { align-self: start; height: 60px; background: #10101c; border-radius: 5px; }
+.ct-codex .ct-cut-thumb .unit-art { display: block; width: 100%; height: 100%; object-fit: contain; margin: 0; }
+.ct-codex .ct-cut-card p { margin: 4px 0; }
+.ct-codex .ct-cut-launch { color: var(--codex-mint); }
+.ct-codex .ct-skill-card > .ct-cut-launch, .ct-codex .ct-summon-facts > .ct-cut-launch { margin: 0 8px 8px; }
+.ct-codex .ct-cut-dialog { width: min(94vw, 980px); max-width: none; max-height: 96dvh; overflow: auto; overscroll-behavior: contain;
+    background: #151624; border: 1px solid #746292; border-radius: 12px; color: var(--codex-ink); padding: 12px; }
+.ct-codex .ct-cut-dialog:not([open]) { display: none; }
+.ct-codex .ct-cut-dialog::backdrop { background: #070812ed; }
+.ct-codex .ct-cut-dialog[open].is-fallback { position: fixed; inset: 0; margin: auto; z-index: 21000; box-shadow: 0 0 0 100vmax #070812ed; }
+.ct-codex .ct-cut-dialog.is-large { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0;
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+        max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.ct-codex .ct-cut-toolbar, .ct-codex .ct-cut-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ct-codex .ct-cut-toolbar { justify-content: space-between; padding-bottom: 8px; }
+.ct-codex .ct-cut-visual { position: relative; display: grid; place-items: center; isolation: isolate; overflow: hidden;
+    height: clamp(140px, 54dvh, 560px); background: #070910; border: 1px solid var(--codex-edge); }
+.ct-codex .is-large .ct-cut-visual { height: max(140px, calc(100dvh - 210px)); }
+.ct-codex .ct-cut-picture { width: 100%; height: 100%; min-height: 0; display: grid; place-items: center; padding: 3%; box-sizing: border-box; }
+.ct-codex .ct-cut-picture .unit-art { display: block; width: 100%; height: 100%; min-height: 0; max-height: 100%;
+    object-fit: contain; object-position: center; margin: 0; }
+.ct-codex .ct-cut-visual[data-glow] .ct-cut-picture .unit-art { filter: drop-shadow(0 0 18px var(--cut-accent)); }
+.ct-codex .ct-cut-caption { position: absolute; right: 2%; bottom: 9%; max-width: 92%; padding: 6px 16px; color: white;
+    text-align: right; border-block: 2px solid var(--cut-accent); background: #10131fe8; box-shadow: 0 0 14px var(--cut-accent);
+    font-size: clamp(16px, 3.2vw, 36px); font-weight: 800; visibility: hidden; pointer-events: none; }
+.ct-codex .ct-cut-visual.is-playing::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #101425;
+    animation: fxshade 1150ms both; }
+.ct-codex .ct-cut-visual.is-playing .ct-cut-picture { animation: ctArt 1150ms both; }
+.ct-codex .ct-cut-visual.is-playing .ct-cut-caption { visibility: visible; animation: ctTitle 1150ms both; }
+.ct-codex .ct-cut-controls { margin-top: 10px; }
+.ct-codex .ct-cut-status, .ct-codex .ct-cut-note { min-height: 1.4em; color: var(--codex-muted); font-size: 12px; margin: 6px 0; }
+@media (prefers-reduced-motion: reduce) {
+    .ct-codex .ct-cut-visual.is-playing::before, .ct-codex .ct-cut-visual.is-playing .ct-cut-picture,
+    .ct-codex .ct-cut-visual.is-playing .ct-cut-caption { animation-duration: 1ms; }
+}
 .ct-codex .ct-range-dialog {
     width: min(94vw, 590px); max-width: none; max-height: 90dvh; overflow: auto;
     background: #151624; border: 1px solid #746292; border-radius: 12px; color: var(--codex-ink); padding: 13px;
@@ -1265,6 +1303,54 @@ function encyclopediaSummonButton(entry, fromSkill = false) {
         ? `${titleEsc(entry.name)}の詳細` : '詳細情報'}</button>`;
 }
 
+function encyclopediaCutInSkills(catalog, entry) {
+    const ids = entry.category === 'summon' ? [entry.summonSkillId] : entry.skills;
+    return ids.map(id => catalog.getSkill(id)).filter(skill => skill?.cutIn);
+}
+
+function encyclopediaCutInSource(skill) {
+    const {unitId, key} = skill.cutIn;
+    if (assetData.images[assetKey(unitId)]?.cutin) return {id: `${unitId}:override`, label: '端末登録の共通画像'};
+    const builtIn = unitId === 0 ? yujiArt : unitId === 1 ? megumiArt : null;
+    if (!builtIn) return {id: `${unitId}:sprite`, label: '戦闘画像を共用'};
+    const slot = builtIn[key] ? key : 'normal';
+    return {id: `${unitId}:${slot}`, label: slot === 'normal' ? 'キャラクター共通画像' : '技専用画像'};
+}
+
+function encyclopediaCutInCondition(skill) {
+    if (skill.kind === 'black') return '集中3で能動技「黒閃」を使用したとき。通常打撃の演出とは別。';
+    return skill.rules?.conditions?.filter(Boolean).join('。') || 'この技の使用時';
+}
+
+function encyclopediaCutInButton(skill) {
+    return skill?.cutIn ? `<button type="button" class="ct-cut-launch" data-cut-in="${titleEsc(skill.id)}">カットインを鑑賞</button>` : '';
+}
+
+function renderEncyclopediaCutIns(catalog, entry) {
+    const groups = new Map();
+    for (const skill of encyclopediaCutInSkills(catalog, entry)) {
+        const source = encyclopediaCutInSource(skill);
+        if (!groups.has(source.id)) groups.set(source.id, {source, skills: []});
+        groups.get(source.id).skills.push(skill);
+    }
+    const note = entry.category === 'summon'
+        ? `<p>このユニット自身の攻撃${entry.id === 6 ? '・継承' : ''}のカットインは未実装です。以下は召喚主の演出です。</p>` : '';
+    if (!groups.size) return '<p>このキャラクターのカットインは未実装です。</p>';
+    return note + `<div class="ct-cut-list">${[...groups.values()].map(({source, skills}) => {
+        const first = skills[0];
+        const artwork = catalog.getCutIn(first.id)?.replace('<img ', '<img loading="lazy" decoding="async" ') ?? '';
+        return `<article class="ct-cut-card"><div class="ct-cut-thumb" aria-hidden="true">${artwork}</div>
+            <div><strong>${titleEsc(skills.length > 1 ? '共通カットイン' : first.name)}</strong>
+            <p>${titleEsc(source.label)}</p>${skills.map(skill => `<p>${titleEsc(skill.name)} · ${titleEsc(encyclopediaCutInCondition(skill))}</p>
+                ${encyclopediaCutInButton(skill)}`).join('')}</div></article>`;
+    }).join('')}</div>`;
+}
+
+function encyclopediaCutInColor(skill) {
+    if (skill.unitId === 1) return ['domain', 'dogBlack', 'dog'].includes(skill.kind) ? '#9364ff' : '#328dff';
+    return {double: '#28baff', black: '#ff284e', line: '#ff3455', domain: '#ad65ff', swap: '#00e5ff'}[skill.kind] ?? '#00d9ff';
+}
+
 function renderEncyclopediaSummonList(catalog, entry) {
     return `<div class="ct-summon-list">${entry.summons.map(key => {
         const summon = catalog.getCharacter(key);
@@ -1313,7 +1399,7 @@ function renderEncyclopediaSummonFacts(catalog, entry, owner) {
         ${!modified ? fact('領域内補正', '自身が召喚主の領域内にいる間、通常のダメージ計算で参照する基本威力が1.25倍。ステータス表は補正前。') : ''}
         ${bird ? fact('移動', '通常移動で壁を通り抜けられるが、壁には止まれない。森林・瓦礫の追加コストは受けず、木根は通過できない。') : ''}
         ${fact('反応・迎撃', dog ? '共通の防御・回避・反撃と、玉犬共通の離脱迎撃。詳細は「反応・迎撃」を参照。' : '共通の防御・回避・反撃を各条件に従って使用できる。固有迎撃はない。')}
-    </dl></section>`;
+    </dl>${encyclopediaCutInButton(skill)}</section>`;
 }
 
 function renderEncyclopediaSkills(catalog, entry) {
@@ -1402,6 +1488,7 @@ function renderEncyclopediaSkills(catalog, entry) {
                 ${fact('特殊仕様', note)}
             </dl>
             ${encyclopediaRangeButton(skill.id)}
+            ${encyclopediaCutInButton(skill)}
             ${summonBySkill.has(skill.id) ? encyclopediaSummonButton(summonBySkill.get(skill.id), true) : ''}
         </details>`;
     };
@@ -1771,17 +1858,34 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
                             <button type="button" data-profile-info="skills" aria-controls="ctProfileSkills" aria-pressed="false">技・能力情報</button>
                             <button type="button" data-profile-info="reactions" aria-controls="ctProfileReactions" aria-pressed="false">反応・迎撃</button>
                             <button type="button" data-profile-info="summons" aria-controls="ctProfileSummons" aria-pressed="false" hidden>召喚ユニット</button>
+                            <button type="button" data-profile-info="cutins" aria-controls="ctProfileCutIns" aria-pressed="false">カットイン</button>
                         </div>
                         <div id="ctProfileAbilities" class="ct-profile-abilities"></div>
                         <div id="ctProfileSkills" class="ct-profile-content" hidden></div>
                         <div id="ctProfileReactions" hidden></div>
                         <div id="ctProfileSummons" hidden></div>
+                        <div id="ctProfileCutIns" hidden></div>
                     </section>
                 </div>
             </section>
             <dialog class="ct-range-dialog" aria-labelledby="ctRangeTitle">
                 <header class="ct-range-toolbar"><h3 id="ctRangeTitle"></h3><button type="button" data-range-close>閉じる</button></header>
                 <div class="ct-range-body"></div>
+            </dialog>
+            <dialog class="ct-cut-dialog" aria-labelledby="ctCutTitle">
+                <header class="ct-cut-toolbar"><h3 id="ctCutTitle"></h3><button type="button" data-cut-action="close">閉じる</button></header>
+                <div class="ct-cut-visual">
+                    <div class="ct-cut-picture"></div><div class="ct-cut-caption" aria-hidden="true"></div>
+                </div>
+                <div class="ct-cut-controls" role="group" aria-label="鑑賞操作">
+                    <button type="button" data-cut-action="previous">‹ 前へ</button>
+                    <button type="button" data-cut-action="play">再生 / 再再生</button>
+                    <button type="button" data-cut-action="stop" disabled>停止</button>
+                    <button type="button" data-cut-action="still" aria-pressed="true">静止画</button>
+                    <button type="button" data-cut-action="large" aria-pressed="false">画面いっぱい</button>
+                    <button type="button" data-cut-action="next">次へ ›</button>
+                </div>
+                <p class="ct-cut-note"></p><p class="ct-cut-status" role="status"></p>
             </dialog>
         </section>`;
 
@@ -1804,6 +1908,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     const profileAbilities = detail.querySelector('.ct-profile-abilities');
     const profileReactions = detail.querySelector('#ctProfileReactions');
     const profileSummons = detail.querySelector('#ctProfileSummons');
+    const profileCutIns = detail.querySelector('#ctProfileCutIns');
     const summonTab = detail.querySelector('[data-profile-info="summons"]');
     const summonBack = detail.querySelector('[data-summon-return]');
     const detailTitle = detail.querySelector('#ctProfileTitle');
@@ -1811,6 +1916,12 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     const infoPanel = profileContent.parentElement;
     const rangeDialog = root.querySelector('.ct-range-dialog');
     const rangeBody = rangeDialog.querySelector('.ct-range-body');
+    const cutDialog = root.querySelector('.ct-cut-dialog');
+    const cutVisual = cutDialog.querySelector('.ct-cut-visual');
+    const cutPicture = cutDialog.querySelector('.ct-cut-picture');
+    const cutStatus = cutDialog.querySelector('.ct-cut-status');
+    const cutControls = Object.fromEntries([...cutDialog.querySelectorAll('[data-cut-action]')].map(button =>
+        [button.dataset.cutAction, button]));
     const cards = new Map(entries.map(entry => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -1831,6 +1942,80 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     let rangePlan = null;
     let rangeState = {};
     let rangeReturn = null;
+    let cutContext = null;
+
+    function stopCutIn(status = '静止画を表示中') {
+        cutVisual.classList.remove('is-playing');
+        cutControls.stop.disabled = true;
+        cutControls.still.setAttribute('aria-pressed', 'true');
+        cutStatus.textContent = status;
+    }
+
+    function playCutIn() {
+        if (!cutContext) return;
+        stopCutIn();
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            cutStatus.textContent = '端末の動き軽減設定に従って静止画を表示中';
+            return;
+        }
+        // Flush the removed animation before a second play of the same picture.
+        cutVisual.getBoundingClientRect();
+        cutVisual.classList.add('is-playing');
+        cutControls.stop.disabled = false;
+        cutControls.still.setAttribute('aria-pressed', 'false');
+        cutStatus.textContent = '再生中';
+    }
+
+    function showCutIn(index) {
+        stopCutIn();
+        cutContext.index = index;
+        const skill = cutContext.skills[index];
+        const owner = catalog.getCharacter(skill.unitId);
+        cutDialog.querySelector('h3').textContent = `${owner.name} · ${skill.name}`;
+        cutDialog.querySelector('.ct-cut-caption').textContent = skill.name;
+        cutDialog.querySelector('.ct-cut-note').textContent =
+            `${encyclopediaCutInCondition(skill)}｜カットイン部分のみ・無音。画像全体を表示します。`;
+        cutVisual.style.setProperty('--cut-accent', encyclopediaCutInColor(skill));
+        cutVisual.toggleAttribute('data-glow', skill.unitId === 0 || skill.unitId === 1);
+        const artwork = catalog.getCutIn(skill.id);
+        cutPicture.innerHTML = artwork ?? '<p>カットイン画像が見つかりません。</p>';
+        const img = cutPicture.querySelector('img');
+        if (img) img.alt = `${owner.name}のカットイン`;
+        cutControls.previous.disabled = index === 0;
+        cutControls.next.disabled = index === cutContext.skills.length - 1;
+    }
+
+    function openCutIn(button) {
+        if (cutDialog.open || rangeDialog.open) return;
+        const entry = catalog.getCharacter(detailKey);
+        if (!entry) return;
+        const skills = encyclopediaCutInSkills(catalog, entry);
+        const index = skills.findIndex(skill => skill.id === button.dataset.cutIn);
+        if (index < 0) return;
+        cutContext = {skills, index, button, panel: infoPanel.scrollTop, page: window.scrollY};
+        if (typeof cutDialog.showModal === 'function') cutDialog.showModal();
+        else {
+            cutDialog.classList.add('is-fallback');
+            cutDialog.setAttribute('open', '');
+        }
+        showCutIn(index);
+        cutControls.close.focus({preventScroll: true});
+    }
+
+    function closeCutIn() {
+        if (!cutContext) return;
+        const {button, panel, page} = cutContext;
+        cutContext = null;
+        stopCutIn();
+        cutPicture.replaceChildren();
+        cutDialog.classList.remove('is-large', 'is-fallback');
+        cutControls.large.setAttribute('aria-pressed', 'false');
+        if (cutDialog.open && typeof cutDialog.close === 'function') cutDialog.close();
+        else cutDialog.removeAttribute('open');
+        infoPanel.scrollTop = panel;
+        window.scrollTo(0, page);
+        button.focus({preventScroll: true});
+    }
 
     function updateRangeGrid(focusIndex) {
         const board = encyclopediaRangeBoard(rangePlan, rangeState);
@@ -1939,6 +2124,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
 
     function renderProfile(key, artwork) {
         closeRange();
+        closeCutIn();
         const entry = catalog.getCharacter(key);
         if (!entry) return;
         detailKey = key;
@@ -1987,6 +2173,8 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         }
         profileSummons.innerHTML = owner ? renderEncyclopediaSummonFacts(catalog, entry, owner)
             : entry.summons.length ? renderEncyclopediaSummonList(catalog, entry) : '';
+        profileCutIns.replaceChildren();
+        if (!profileCutIns.hidden) profileCutIns.innerHTML = renderEncyclopediaCutIns(catalog, entry);
         if (summonTab.hidden && summonTab.getAttribute('aria-pressed') === 'true') showProfileInfo('abilities');
         profileStats.scrollTop = 0;
         infoPanel.scrollTop = 0;
@@ -2027,10 +2215,14 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
 
     function showProfileInfo(mode) {
         closeRange();
+        closeCutIn();
         profileAbilities.hidden = mode !== 'abilities';
         profileContent.hidden = mode !== 'skills';
         profileReactions.hidden = mode !== 'reactions';
         profileSummons.hidden = mode !== 'summons';
+        profileCutIns.hidden = mode !== 'cutins';
+        if (profileCutIns.hidden) profileCutIns.replaceChildren();
+        else if (!profileCutIns.firstChild) profileCutIns.innerHTML = renderEncyclopediaCutIns(catalog, catalog.getCharacter(detailKey));
         detail.querySelectorAll('[data-profile-info]').forEach(button =>
             button.setAttribute('aria-pressed', String(button.dataset.profileInfo === mode)));
         profileContent.parentElement.scrollTop = 0;
@@ -2050,6 +2242,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
 
     function closeProfile() {
         closeRange();
+        closeCutIn();
         const artwork = detailKey === selected ? profilePortrait.firstElementChild : null;
         detail.hidden = true;
         listHeader.hidden = listLayout.hidden = false;
@@ -2061,6 +2254,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         profileAbilities.replaceChildren();
         profileReactions.replaceChildren();
         profileSummons.replaceChildren();
+        profileCutIns.replaceChildren();
         summonReturn = null;
         detailKey = null;
         grid.scrollTop = listScroll.grid;
@@ -2074,6 +2268,13 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         if (event.target.tagName === 'SELECT') update();
     });
     rangeDialog.addEventListener('close', clearRange);
+    cutDialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        closeCutIn();
+    });
+    cutPicture.addEventListener('animationend', event => {
+        if (event.target === cutPicture && event.animationName === 'ctArt' && cutContext) stopCutIn('再生終了');
+    });
     rangeDialog.addEventListener('change', event => {
         const control = event.target;
         if (!rangePlan || !control.dataset.rangeSetting) return;
@@ -2083,7 +2284,10 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         updateRangeGrid();
     });
     root.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && rangeDialog.open) {
+        if (event.key === 'Escape' && cutDialog.open) {
+            event.preventDefault();
+            closeCutIn();
+        } else if (event.key === 'Escape' && rangeDialog.open) {
             event.preventDefault();
             closeRange();
         } else if (event.key === 'Escape' && detailKey !== null) {
@@ -2095,7 +2299,21 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     root.addEventListener('click', event => {
         const button = event.target.closest('button');
         if (!button) return;
-        if (button.hasAttribute('data-range')) {
+        if (button.hasAttribute('data-cut-in')) {
+            openCutIn(button);
+        } else if (cutContext && button.dataset.cutAction) {
+            switch (button.dataset.cutAction) {
+            case 'close': closeCutIn(); break;
+            case 'play': playCutIn(); break;
+            case 'stop': stopCutIn('停止しました'); break;
+            case 'still': stopCutIn(); break;
+            case 'large':
+                button.setAttribute('aria-pressed', String(cutDialog.classList.toggle('is-large')));
+                break;
+            case 'previous': showCutIn(cutContext.index - 1); break;
+            case 'next': showCutIn(cutContext.index + 1); break;
+            }
+        } else if (button.hasAttribute('data-range')) {
             openRange(button);
         } else if (button.hasAttribute('data-range-close')) {
             closeRange();
