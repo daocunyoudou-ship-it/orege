@@ -1018,6 +1018,35 @@ const encyclopediaProfileCSS = `
 .ct-codex .ct-intercept-card .ct-ability-category { color: #f1c28a; }
 .ct-codex .ct-reaction-section h4 { color: var(--codex-ink); font-size: 14px; margin: 10px 0 5px; }
 .ct-codex .ct-reaction-section > p { font-size: 12px; }
+.ct-codex .ct-range-open { color: var(--codex-mint); margin: 0 8px 8px; }
+.ct-codex .ct-range-dialog {
+    width: min(94vw, 590px); max-width: none; max-height: 90dvh; overflow: auto;
+    background: #151624; border: 1px solid #746292; border-radius: 12px; color: var(--codex-ink); padding: 13px;
+}
+.ct-codex .ct-range-dialog:not([open]) { display: none; }
+.ct-codex .ct-range-dialog::backdrop { background: #070812d9; }
+.ct-codex .ct-range-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.ct-codex .ct-range-toolbar h3 { font-size: 19px; }
+.ct-codex .ct-range-body p { color: var(--codex-muted); font-size: 12px; margin: 8px 0; line-height: 1.5; }
+.ct-codex .ct-range-controls, .ct-codex .ct-range-legend { display: flex; gap: 5px 10px; flex-wrap: wrap; align-items: center; font-size: 11px; margin: 8px 0; }
+.ct-codex .ct-range-controls select { min-height: 44px; background: #232038; color: var(--codex-ink); border: 1px solid var(--codex-edge); padding: 3px; }
+.ct-codex .ct-range-scroll { overflow: auto; }
+.ct-codex .ct-range-grid {
+    width: max-content; max-width: none; margin: 2px auto 4px; padding: 2px;
+    display: grid; grid-template-columns: repeat(var(--range-cols), clamp(25px, 5vw, 30px)); gap: 2px;
+}
+.ct-codex .ct-range-cell {
+    min-height: 0; aspect-ratio: 1; padding: 0; display: grid; place-items: center;
+    border: 1px solid #3b4050; border-radius: 3px; background: #222634; color: #f6f6fa; font-size: 11px; font-weight: 700;
+}
+.ct-codex .ct-range-cell.zone { background: #3d275d; border-color: #9270c2; }
+.ct-codex .ct-range-cell.candidate { border: 2px solid #e67585; }
+.ct-codex .ct-range-cell.effect { background: #78441e; }
+.ct-codex .ct-range-cell.support { background: #235b45; }
+.ct-codex .ct-range-cell.user { background: #285a91; }
+.ct-codex .ct-range-cell.wall { background: repeating-linear-gradient(135deg,#505363 0 4px,#2d303b 4px 8px); }
+.ct-codex .ct-range-cell.selected { outline: 2px solid #fff; outline-offset: -3px; }
+.ct-codex .ct-range-cell:focus-visible { outline: 2px dashed #92e3d2; outline-offset: -3px; }
 @media (min-width: 820px) and (min-height: 520px) {
     .ct-codex .ct-profile-toolbar button { flex-shrink: 0; }
 }
@@ -1290,6 +1319,7 @@ function renderEncyclopediaSkills(catalog, entry) {
                     : '反応の後に対象・範囲を再計算する。無効な指定には支払わないが、確定後に対象が外れてもAP・CEは返らない。') : null)}
                 ${fact('特殊仕様', note)}
             </dl>
+            ${encyclopediaRangeButton(skill.id)}
         </details>`;
     };
     const main = (entry.skills ?? []).map(id => catalog.getSkill(id)).filter(Boolean);
@@ -1400,6 +1430,7 @@ function renderEncyclopediaReactions(catalog, entry) {
                 ${row('継続効果', guide?.duration)}
                 ${row('例外・連動', guide?.extra)}
             </dl>
+            ${encyclopediaRangeButton(reaction.id, true)}
         </details>`;
     };
     const ordinary = reactions.filter(reaction => reaction.category !== 'intercept');
@@ -1414,6 +1445,186 @@ function renderEncyclopediaReactions(catalog, entry) {
         <p>迎撃候補があれば移動を一時停止。実行またはパスは一人につき一移動一度。パスでは支払わず、移動者が倒れれば残りの移動は中断する。</p>
         ${intercepts.map(renderCard).join('')}` : '<p>このキャラクターに登録された固有迎撃はありません。</p>'}
     </section>`;
+}
+
+const encyclopediaInterceptRanges = {
+    'nanami-intercept': ['leave', 1], 'dog-intercept': ['leave', 1],
+    'todo-intercept': ['enter', 1], 'bow-intercept': ['enter', 5, true],
+    'nail-intercept': ['nail', 1], 'flame-intercept': ['enter', 1, true],
+    'root-intercept': ['enter', 2, true]
+};
+
+function encyclopediaRangePlan(definition, reaction = false) {
+    const kind = definition.kind ?? 'physical';
+    if (reaction) {
+        const rule = encyclopediaInterceptRanges[definition.id];
+        if (rule) return {mode: 'example', kind: 'intercept', rule: [rule[0], definition.range ?? rule[1], rule[2]],
+            note: '移動前の位置を固定した一歩の例。紫は発動条件を判定する区域、橙は選択した一歩の後に迎撃するマス。RP・CE・射線などの条件はカード本文を参照。'};
+        if (['counter', 'shapeCounter'].includes(definition.id)) return {mode: 'fixed', kind: 'counter',
+            note: '使用者と元の攻撃者が隣接する条件。被弾対象に残り、元の攻撃の解決後も双方が生存・隣接していれば反撃する。'};
+        if (['dodge', 'shapeDodge'].includes(definition.id)) return {mode: 'example', kind: 'dodge',
+            note: '隣接1マスだけに届く攻撃を受けた例。攻撃範囲から外れる空きマスを選ぶ。実戦では元の技の形、拘束や共鳴り、他ユニットで候補が変わる。'};
+        if (definition.id === 'reaction-swap') return {mode: 'example', kind: 'swap', range: 6, reaction,
+            note: '配置例の生存ユニットから異なる2体を選ぶ。反応版は真希も選べる。元の攻撃の対象は交換後に再計算される。'};
+        return {mode: 'text', note: '独立した射程はない。元の攻撃の対象に選ばれた自分が、条件を満たしたときに選択する。'};
+    }
+    const {target, shape} = definition.rules ?? {};
+    const plan = {kind, range: definition.range, target, shape};
+    if (kind === 'resonance') return {mode: 'example', kind: 'resonance',
+        note: '指定射程は定義上99マス。射線を問わず、盤内で有効な印がある生存ユニット1体を選ぶ。図では印の付いた候補だけを示す。'};
+    if (target === 'self' && shape === 'self') return {mode: 'text', kind,
+        note: '指定と効果はいずれも使用者自身のみ。距離0で、盤面に効果は広がらない。'};
+    if (target === 'self') return {...plan, mode: 'fixed',
+        note: kind === 'voiceStop' ? '指定先は自分。効果は自分を除く周囲3マス。味方も含み、壁で遮られない。'
+            : '指定先は自分。発動地点を中心とする5×5の固定領域。実際の効果は陣営・所有者と位置によって決まる。'};
+    if (['weapon', 'sweep', 'swap', 'blast', 'rubble', 'volcano'].includes(kind)) return {...plan, mode: 'example',
+        note: ({
+            weapon: '装備で対ユニットの指定射程が変わる。反応後は技定義の射程で再判定する。木根の直接指定は別の判定で、この図には含めない。',
+            sweep: '薙刀装備時の図。使用者以外の射程内マスを指定できる。効果は指定先に関わらず使用者を除く距離2マス以内。味方も含み、射線は不要。',
+            swap: '配置例の生存ユニットから異なる2体を選ぶ。能動版は真希を除外。交換後も元の位置に範囲効果は残らない。',
+            blast: '例として自分の釘を配置。釘のマスを指定したとき、橙の十字が効果範囲。対象がいれば味方にも当たる。',
+            rubble: '例として壁を配置。壁を指定すると周囲3×3を攻撃し、その範囲の壁を瓦礫に変える。',
+            volcano: '空き地に設置する。橙は敵が設置マスに進入して噴火した場合の十字。設置しただけでは攻撃しない。'
+        })[kind]};
+    if (!target || !Number.isFinite(plan.range)) return {mode: 'text', note: '指定範囲を確認できるデータがありません。'};
+    return {...plan, mode: 'interactive',
+        note: target === 'unit' ? '赤は指定射程内の候補位置。実戦では生存する対象が必要で、技によって射線を確認する。'
+            : '赤は指定の候補位置。実際の発動にはカード本文の資源・状態・配置条件が必要。'};
+}
+
+function encyclopediaRangeBoard(plan, state = {}) {
+    if (plan.mode === 'text') return null;
+    const {kind, target, shape, rule} = plan;
+    const radius = kind === 'intercept' ? rule[1] + 2 : kind === 'resonance' ? 3 : Math.max(2, plan.range ?? 2) +
+        (['cross', 'square'].includes(shape) || kind === 'volcano' ? 1 : 0);
+    const size = radius * 2 + 1;
+    const origin = {x: state.edge ? 0 : radius, y: state.edge ? 0 : radius};
+    const offset = (x, y) => ({x: origin.x + x, y: origin.y + y});
+    const key = p => `${p.x},${p.y}`;
+    const within = p => p.x >= 0 && p.y >= 0 && p.x < size && p.y < size;
+    const index = p => p.y * size + p.x;
+    const cells = Array.from({length: size * size}, (_, i) => ({x: i % size, y: Math.floor(i / size)}));
+    const here = p => dist(origin, p) === 0;
+    const same = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y;
+    const walls = kind === 'rubble' ? [offset(1, 0), offset(0, 2)] : state.wall ? [offset(1, 0)] : [];
+    const blocked = new Set(walls.map(key));
+    const pin = offset(2, 0);
+    const actor = offset(1, 0);
+    const marks = kind === 'resonance' ? [offset(2, 0), offset(1, 2)] : [];
+    const pins = kind === 'blast' ? [origin, offset(2, 0), offset(0, 1)] : [];
+    const exchange = [origin, offset(2, 0), offset(0, 2), offset(2, 2)];
+    const maki = exchange[3];
+    const look = (a, b) => {
+        const steps = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+        for (let j = 1; j < steps; j++) {
+            const point = {x: Math.round(a.x + (b.x - a.x) * j / steps), y: Math.round(a.y + (b.y - a.y) * j / steps)};
+            if (!within(point) || blocked.has(key(point))) return false;
+        }
+        return true;
+    };
+    const span = kind === 'weapon' && state.weapon && state.weapon !== 'naginata' && !state.review ? 1 : plan.range;
+    const interceptCenter = rule?.[0] === 'nail' ? pin : origin;
+    const stepFrom = rule ? {
+        x: interceptCenter.x + rule[1] + (rule[0] === 'leave' ? 0 : 1), y: interceptCenter.y
+    } : null;
+    // The nail is offset two cells; use the other axis to keep both step endpoints on the example board.
+    if (rule?.[0] === 'nail') { stepFrom.x = pin.x; stepFrom.y = pin.y + 2; }
+    function canSelect(p) {
+        const d = dist(origin, p);
+        if (kind === 'resonance') return marks.some(mark => same(mark, p));
+        if (kind === 'counter') return false;
+        if (kind === 'dodge') return d === 1 && !blocked.has(key(p)) && !same(p, actor) && dist(actor, p) > 1;
+        if (kind === 'intercept') {
+            if (dist(stepFrom, p) !== 1 || here(p) || blocked.has(key(p))) return false;
+            const before = dist(interceptCenter, stepFrom), after = dist(interceptCenter, p);
+            const [direction, limit, needsSight] = rule;
+            return (direction === 'leave' ? before === limit && after > limit : before > limit && after <= limit) &&
+                (!needsSight || look(origin, p));
+        }
+        if (d > span) return false;
+        if (kind === 'swap') return exchange.some(unit => same(unit, p)) && (plan.reaction || !same(maki, p));
+        if (kind === 'rubble') return blocked.has(key(p));
+        if (kind === 'blast') return pins.some(nail => same(nail, p));
+        if (target === 'self') return here(p);
+        if (target === 'direction') return d > 0 && (p.x === origin.x || p.y === origin.y);
+        if (target === 'empty') return d > 0 && !blocked.has(key(p)) &&
+            (!['volcano', 'rootWall'].includes(kind) || look(origin, p));
+        if (['eruption', 'flowerField'].includes(kind)) return look(origin, p);
+        if (kind === 'voiceCrush') return true;
+        if (target === 'unit') return d > 0 && !blocked.has(key(p)) &&
+            (['pull', 'pushmagic'].includes(kind) || look(origin, p));
+        return d > 0;
+    }
+    const candidates = new Set(cells.filter(canSelect).map(index));
+    const preferred = rule ? (rule[0] === 'nail' ? {x: pin.x, y: pin.y + 1} : offset(rule[1] + (rule[0] === 'leave' ? 1 : 0), 0))
+        : target === 'self' ? origin : offset(2, 0);
+    const requested = candidates.has(state.selected) ? cells[state.selected] : null;
+    const previous = requested ?? (within(preferred) && candidates.has(index(preferred)) ? preferred : cells[[...candidates][0]]);
+    const second = kind === 'swap' && candidates.has(state.second) && state.second !== index(previous) ? cells[state.second] : null;
+    const forward = previous ? {x: Math.sign(previous.x - origin.x), y: Math.sign(previous.y - origin.y)} : null;
+    const line = new Set();
+    if (forward && ['line', 'flameLine', 'rootLine'].includes(kind)) {
+        for (let j = 1; j <= plan.range; j++) {
+            const cell = offset(forward.x * j, forward.y * j);
+            if (!within(cell) || blocked.has(key(cell))) break;
+            line.add(index(cell));
+        }
+    }
+    const affects = p => {
+        if (kind === 'counter') return dist(origin, p) === 1;
+        if (!previous) return false;
+        if (kind === 'swap') return !!second && (same(previous, p) || same(second, p));
+        if (kind === 'intercept') return rule[0] === 'nail' ? dist(pin, p) <= 1 : same(previous, p);
+        if (shape === 'cross' || kind === 'volcano') return dist(previous, p) <= 1;
+        if (kind === 'domain') return inDomain(p, {...origin, until: 1}, 0);
+        if (shape === 'square') return (kind !== 'voiceCrush' || !here(p)) &&
+            Math.abs(p.x - previous.x) <= 1 && Math.abs(p.y - previous.y) <= 1;
+        if (shape === 'diamond') return !here(p) && dist(origin, p) <= plan.range;
+        if (['line', 'flameLine', 'rootLine'].includes(kind)) return line.has(index(p));
+        if (shape === 'fan' || kind === 'voicePush') {
+            const x = p.x - origin.x, y = p.y - origin.y;
+            const depth = x * forward.x + y * forward.y;
+            const side = Math.abs(x * forward.y - y * forward.x);
+            return depth >= 1 && depth <= plan.range && side <= (kind === 'voicePush' ? 1 : Math.floor(depth / 2));
+        }
+        return same(previous, p);
+    };
+    return {
+        size, selected: previous ? index(previous) : null, second: second ? index(second) : null,
+        cells: cells.map(p => ({
+            ...p, index: index(p), user: here(p), selectable: candidates.has(index(p)) && plan.mode !== 'fixed',
+            candidate: candidates.has(index(p)) || kind === 'counter' && dist(origin, p) === 1,
+            selected: same(p, previous) || same(p, second), effect: affects(p),
+            support: kind === 'domain' && affects(p),
+            zone: rule ? dist(interceptCenter, p) <= rule[1] : kind === 'dodge' && dist(actor, p) <= 1 && !same(actor, p),
+            wall: blocked.has(key(p)), nail: pins.some(n => same(n, p)) || rule?.[0] === 'nail' && same(p, pin),
+            step: same(p, stepFrom), unit: kind === 'swap' && exchange.some(u => same(u, p)),
+            excluded: kind === 'swap' && !plan.reaction && same(p, maki),
+            mark: marks.some(m => same(m, p)), attacker: kind === 'dodge' && same(p, actor)
+        }))
+    };
+}
+
+function encyclopediaRangeButton(id, reaction = false) {
+    return `<button type="button" class="ct-range-open" data-range="${titleEsc(id)}" data-range-type="${reaction ? 'reaction' : 'skill'}">射程・範囲を見る</button>`;
+}
+
+function renderEncyclopediaRangeGrid(board) {
+    return `<div class="ct-range-grid" style="--range-cols:${board.size}" aria-label="図鑑の範囲図">${board.cells.map(cell => {
+        const {user, candidate, selected, effect, support, zone, wall, nail, step, unit, excluded, mark, attacker} = cell;
+        const classes = ['ct-range-cell', user && 'user', candidate && 'candidate', selected && 'selected',
+            effect && 'effect', support && 'support', zone && 'zone', wall && 'wall'].filter(Boolean).join(' ');
+        const labels = [user && '使用者', candidate && '指定候補', selected && '選択中',
+            effect && (support ? '補助・領域効果' : '効果範囲'), zone && '判定区域', wall && '壁',
+            nail && '釘', step && '移動前の敵', unit && '交換候補', excluded && '真希・指定不可',
+            mark && '印の付いた対象', attacker && '元の攻撃者'].filter(Boolean);
+        const symbol = user ? '自' : step ? '前' : excluded ? '×' : attacker ? '攻' : wall ? '壁' : nail ? '釘'
+            : mark ? '印' : unit ? '人' : selected ? '◎' : effect ? '●' : zone ? '┼' : candidate ? '・' : '';
+        const label = `${cell.x + 1}, ${cell.y + 1} ${labels.join('、') || '範囲外'}`;
+        return cell.selectable ? `<button type="button" class="${classes}" data-range-cell="${cell.index}"
+            aria-label="${label}" aria-pressed="${selected}">${symbol}</button>`
+            : `<span class="${classes}" title="${label}">${symbol}</span>`;
+    }).join('')}</div>`;
 }
 
 function mountEncyclopediaList(host, renderLegacyDetails) {
@@ -1482,6 +1693,10 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
                     </section>
                 </div>
             </section>
+            <dialog class="ct-range-dialog" aria-labelledby="ctRangeTitle">
+                <header class="ct-range-toolbar"><h3 id="ctRangeTitle"></h3><button type="button" data-range-close>閉じる</button></header>
+                <div class="ct-range-body"></div>
+            </dialog>
         </section>`;
 
     const root = host.querySelector('.ct-codex');
@@ -1502,6 +1717,8 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     const profileContent = detail.querySelector('.ct-profile-content');
     const profileAbilities = detail.querySelector('.ct-profile-abilities');
     const profileReactions = detail.querySelector('#ctProfileReactions');
+    const rangeDialog = root.querySelector('.ct-range-dialog');
+    const rangeBody = rangeDialog.querySelector('.ct-range-body');
     const cards = new Map(entries.map(entry => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -1518,6 +1735,68 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     let detailKey = null;
     let detailStats = [];
     let listScroll = {grid: 0, page: 0};
+    let rangePlan = null;
+    let rangeState = {};
+    let rangeReturn = null;
+
+    function updateRangeGrid(focusIndex) {
+        const board = encyclopediaRangeBoard(rangePlan, rangeState);
+        const scroll = rangeBody.querySelector('.ct-range-scroll');
+        scroll.innerHTML = renderEncyclopediaRangeGrid(board);
+        const selected = board.cells[board.selected];
+        const status = rangeBody.querySelector('[data-range-status]');
+        status.textContent = rangePlan.kind === 'swap' && board.second == null ? '異なる2体を選ぶと交換対象を表示します。'
+            : selected ? `選択位置 ${selected.x + 1}, ${selected.y + 1}` : '';
+        if (focusIndex != null) scroll.querySelector(`[data-range-cell="${focusIndex}"]`)?.focus({preventScroll: true});
+    }
+
+    function openRange(button) {
+        const isReaction = button.dataset.rangeType === 'reaction';
+        const item = isReaction ? catalog.getReaction(button.dataset.range) : catalog.getSkill(button.dataset.range);
+        if (!item || rangeDialog.open) return;
+        rangeReturn = button;
+        rangeState = {weapon: 'naginata'};
+        rangePlan = encyclopediaRangePlan(item, isReaction);
+        rangeDialog.querySelector('h3').textContent = `${item.name}の射程・範囲`;
+        const diagram = rangePlan.mode !== 'text';
+        rangeBody.innerHTML = `<p>${escape(rangePlan.note)}</p>${diagram ? `
+            <p>図鑑用の配置例です。マスは左上を起点に、横・縦の順で数えます。</p>
+            <div class="ct-range-controls">
+                <label>使用者の位置<select data-range-setting="edge"><option value="">中央</option><option value="edge">盤面の左上端</option></select></label>
+                ${!['rubble', 'resonance', 'swap', 'counter', 'dodge'].includes(rangePlan.kind) ? '<label>地形<select data-range-setting="wall"><option value="">障害物なし</option><option value="wall">右隣に壁</option></select></label>' : ''}
+                ${rangePlan.kind === 'weapon' ? '<label>装備<select data-range-setting="weapon"><option value="naginata">薙刀</option><option value="cloud">游雲</option><option value="sword">刀</option></select></label><label>判定<select data-range-setting="review"><option value="">対象指定時</option><option value="review">反応後の再判定</option></select></label>' : ''}
+            </div>
+            <div class="ct-range-legend" aria-label="凡例">
+                <span>自＝使用者</span><span>赤枠＝指定候補</span><span>白枠＝選択中</span><span>橙・●＝効果</span>
+                ${['intercept', 'dodge'].includes(rangePlan.kind) ? '<span>紫・┼＝判定区域</span>' : ''}
+                ${rangePlan.kind === 'domain' ? '<span>緑・●＝領域効果</span>' : ''}
+                <span>灰＝範囲外</span><span>壁＝障害物</span>${rangePlan.kind === 'intercept' ? '<span>前＝移動前の敵</span>' : ''}
+                ${['blast', 'intercept'].includes(rangePlan.kind) ? '<span>釘＝設置済みの釘</span>' : ''}
+                ${rangePlan.kind === 'swap' ? '<span>人＝交換候補・×＝対象外</span>' : ''}
+            </div><div class="ct-range-scroll"></div><p data-range-status aria-live="polite"></p>` : ''}`;
+        if (diagram) updateRangeGrid();
+        if (typeof rangeDialog.showModal === 'function') rangeDialog.showModal();
+        else rangeDialog.setAttribute('open', '');
+        rangeDialog.querySelector('[data-range-close]').focus({preventScroll: true});
+    }
+
+    function closeRange() {
+        if (!rangeDialog.open) return;
+        if (typeof rangeDialog.close === 'function') rangeDialog.close();
+        else {
+            rangeDialog.removeAttribute('open');
+            clearRange();
+        }
+    }
+
+    function clearRange() {
+        if (rangeDialog.open) return;
+        rangePlan = null;
+        rangeState = {};
+        rangeBody.replaceChildren();
+        rangeReturn?.focus({preventScroll: true});
+        rangeReturn = null;
+    }
 
     function select(key) {
         if (key === selected && preview.firstElementChild) return;
@@ -1566,6 +1845,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     }
 
     function renderProfile(key, artwork) {
+        closeRange();
         const entry = catalog.getCharacter(key);
         if (!entry) return;
         detailKey = key;
@@ -1609,6 +1889,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     }
 
     function showProfileInfo(mode) {
+        closeRange();
         profileAbilities.hidden = mode !== 'abilities';
         profileContent.hidden = mode !== 'skills';
         profileReactions.hidden = mode !== 'reactions';
@@ -1630,6 +1911,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     }
 
     function closeProfile() {
+        closeRange();
         const artwork = detailKey === selected ? profilePortrait.firstElementChild : null;
         detail.hidden = true;
         listHeader.hidden = listLayout.hidden = false;
@@ -1651,8 +1933,20 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     form.addEventListener('change', event => {
         if (event.target.tagName === 'SELECT') update();
     });
+    rangeDialog.addEventListener('close', clearRange);
+    rangeDialog.addEventListener('change', event => {
+        const control = event.target;
+        if (!rangePlan || !control.dataset.rangeSetting) return;
+        rangeState[control.dataset.rangeSetting] = control.value;
+        delete rangeState.selected;
+        delete rangeState.second;
+        updateRangeGrid();
+    });
     root.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && detailKey !== null) {
+        if (event.key === 'Escape' && rangeDialog.open) {
+            event.preventDefault();
+            closeRange();
+        } else if (event.key === 'Escape' && detailKey !== null) {
             event.preventDefault();
             closeProfile();
         }
@@ -1660,7 +1954,20 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     root.addEventListener('click', event => {
         const button = event.target.closest('button');
         if (!button) return;
-        if (button.hasAttribute('data-character')) {
+        if (button.hasAttribute('data-range')) {
+            openRange(button);
+        } else if (button.hasAttribute('data-range-close')) {
+            closeRange();
+        } else if (rangePlan && button.hasAttribute('data-range-cell')) {
+            const index = Number(button.dataset.rangeCell);
+            if (rangePlan.kind === 'swap' && rangeState.selected != null && rangeState.second == null && rangeState.selected !== index) {
+                rangeState.second = index;
+            } else {
+                rangeState.selected = index;
+                delete rangeState.second;
+            }
+            updateRangeGrid(index);
+        } else if (button.hasAttribute('data-character')) {
             select(Number(button.dataset.character));
         } else if (button.hasAttribute('data-reset')) {
             form.reset();
