@@ -994,6 +994,18 @@ const encyclopediaProfileCSS = `
 .ct-codex .ct-ability-systems h4 { color: var(--codex-ink); font-size: 14px; margin: 13px 0 7px; }
 .ct-codex .ct-ability-resources h4 { color: var(--codex-ink); font-size: 14px; margin: 13px 0 7px; }
 .ct-codex .ct-ability-resource .ct-ability-resource-title { color: var(--codex-mint); font-size: 13px; }
+.ct-codex .ct-skill-metrics {
+    display: grid; gap: 3px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 4px 0 0;
+}
+.ct-codex .ct-skill-metrics div { background: #101321; border-radius: 4px; padding: 3px 5px; min-width: 0; }
+.ct-codex .ct-skill-metrics dt { color: var(--codex-muted); font-size: 10px; }
+.ct-codex .ct-skill-metrics dd {
+    color: var(--codex-ink); font-size: 12px; font-weight: 700; margin: 0;
+    font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.ct-codex .ct-skill-source { border-top: 1px solid var(--codex-edge); margin-top: 12px; padding-top: 8px; }
+.ct-codex .ct-skill-source > summary { color: var(--codex-muted); cursor: pointer; padding: 8px 0; }
+.ct-codex .ct-summon-skills h4 { color: var(--codex-ink); font-size: 14px; margin: 13px 0 7px; }
 @media (min-width: 820px) and (min-height: 520px) {
     .ct-codex .ct-profile-toolbar button { flex-shrink: 0; }
 }
@@ -1106,6 +1118,183 @@ function renderEncyclopediaAbilities(catalog, entry) {
             ${summary('上限', resource.limit)}
         </dl>`).join('')}
     </section>` : '');
+}
+
+const encyclopediaSkillClasses = {
+    jump: '移動技', curseLeap: '移動技', dog: '召喚技', dogWhite: '召喚技',
+    dogBlack: '召喚技', bird: '召喚技', transfigure: '召喚技', domain: '領域技',
+    nail: '設置技', volcano: '設置技', rootWall: '設置技', swap: '特殊技', pull: '特殊技',
+    buff: '防御技', pandaGuard: '防御技', scale: '補助技', medicine: '補助技', flowerField: '妨害技',
+    weaponSwitch: '装備切替', pandaSwitch: '形態変化'
+};
+
+// Nuances from the combat branches that are not fields of a skill definition.
+const encyclopediaSkillNotes = {
+    double: '術式追撃は MAG×0.8−相手RES を切り捨て、最低1。黒閃強化・花畑は追撃の威力にも適用し、東堂の強化は追撃に対するRESも増やす。物理と追撃は合算して一度にHPへ適用する。',
+    jump: 'この跳躍は移動取消の対象。火山が起動した場合は取消履歴が消える。',
+    black: '対象が残っていれば集中を消費して強化する。強化中は威力×1.2、行動速度×1.1、CE×0.8（切り捨て）。発動手番から自分の手番終了ごとに残り回数が減る。',
+    dogWhite: '生存式神上限は通常2体。伏黒本人が領域内にいる場合は3体。伏黒が倒れると消滅する。',
+    dogBlack: '生存式神上限は通常2体。伏黒本人が領域内にいる場合は3体。伏黒が倒れると消滅する。',
+    dog: '生存式神上限は通常2体、伏黒が領域内なら3体。死亡犬が2体以上、または渾がすでに登録されている場合は直接召喚できない。',
+    bird: '生存式神上限は通常2体、伏黒が領域内なら3体。領域内なら生存する鵺がすでにいても召喚できるが、死亡記録があると召喚できない。',
+    pull: 'ガードしても拘束と引き寄せは適用する。引き寄せが障害物で止まると衝突によるHP減少が発生する。',
+    pushmagic: 'ユニット指定では中間射線不要。木根を直接指定するときは射線が必要で、押し出しは発生しない。',
+    domain: '伏黒の術式基本威力×1.3、領域内にいる所有式神の基本威力×1.25。敵の通常移動コスト+1。領域は発動地点に固定される。',
+    mark: '印は対象に保持する。再命中時は期限を更新し、ガードしても付与する。',
+    blast: 'ガードや回避の解決後に範囲内の生存者を攻撃し、同じ地点にある自分の釘をまとめて取り除く。',
+    resonance: '印は付与者を区別しない。射程は定義上99マスで盤内に限る。ガードしても命中時に印を消費する。',
+    rubble: '反応処理の後、指定地点の周囲3×3の壁マスを瓦礫に変える。CT減少はガードで防げない。',
+    swap: '異なる2体を順に選ぶ。1体目の指定時点では消費せず、2体目の確定時に支払う。味方、敵、自分を選べる。真希を選べないのは能動版の条件。',
+    buff: '発動後にDEFとRESを補正する。次の自手番開始でも解除される。',
+    scale: '物理威力×1.3、対物理DEF×1.2、SPD×1.25、MOV+1。発動した手番を含めて、自分の手番終了ごとに残り回数を1減らす。',
+    bind: '拘束中は通常移動・回避・跳躍が制限される。10ティックへの更新はガードでも防げない。',
+    bleed: 'ガードしても出血を付与する。5の倍数ティックに3ダメージ。',
+    line: '指定点で止まらず、向きに沿って最大7マスまで判定する。ガードしても出血を付与し、5の倍数ティックに3ダメージ。',
+    weapon: '対ユニットの指定時は薙刀が最大2マス、游雲と刀が1マス。基本威力側は順に×1、×1.3、×1.1。木根の先行判定と、反応後の対象再判定では装備別の射程1制限を再適用しない。',
+    sweep: '選んだマスではなく真希自身を中心に判定。自分を除く距離2以内の全生存者が対象。',
+    voiceBind: '前方の距離をdとすると横の半幅はd÷2の切り捨て。ガードしていない対象で、拘束が切れている場合に付与する。',
+    voiceSleep: '前方の距離をdとすると横の半幅はd÷2の切り捨て。正の攻撃ダメージを受けると睡眠が解除される。',
+    voicePush: '固定幅3の直線範囲。対象がガードすると押し出しは起きない。衝突のHP減少は別処理。',
+    pandaGuard: '再使用で持続期限を発動時点から25ティックに更新する。',
+    pandaSwitch: '通常とゴリラを切り替え、ATK・DEF・RES・SPDを形態ごとの固定値に置換する。',
+    curseLeap: '通常の歩行迎撃を経由しない。着地マスの火山は起動する。旧来の跳躍とは異なり移動取消の履歴を保持しない。',
+    soulTouch: 'すでに有効な魂損傷の段階×8を加算した後にガードを計算する。非ガードの生存対象は最大3段階、期限を40ティックへ更新する。',
+    transfigure: '同時1体まで。35ティック経過、または真人が倒れると消滅する。消滅後もクールダウンの経過が必要。',
+    flameLine: '指定点で止まらず最大射程まで判定する。非ガードの生存対象に火傷。期限は既存と15ティック後の長い方で、5の倍数ティックに4ダメージ。',
+    eruption: '火傷は非ガードの生存対象だけ。期限は既存と15ティック後の長い方で、5の倍数ティックに4ダメージ。',
+    volcano: '設置時に直接ダメージはない。敵が移動・回避・跳躍で踏むと消費され、設置点の十字1へ術式倍率0.95で誤射と火傷。所有者が倒れると無効。',
+    rootLine: '指定点で止まらず最大射程まで判定する。拘束の付与はない。',
+    rootBind: '既存拘束を短縮しない。根の迎撃と20ティックの再付与制限を共有する。',
+    curseSeed: '付着中のCE消費に応じ、消費量の半分を切り上げ、最大8のHP減少。HP1を下回らず、CE0なら発動しない。',
+    rootWall: '所有者が倒れるか、HP0または期限切れで無効。直接攻撃を受ける場合はDEF・RES各10として計算する。',
+    flowerField: '発動時点で範囲にいる敵だけに付与する。花畑は残留せず、効果中に再適用しても延長しない。'
+};
+
+const encyclopediaVoiceCosts = {voiceBind: 8, voiceStop: 12, voiceSleep: 20, voicePush: 15, voiceCrush: 25};
+const encyclopediaWoodExcluded = new Set(['pull', 'resonance', 'blast', 'rubble', 'line', 'sweep', 'flameLine', 'rootLine', 'eruption']);
+
+function encyclopediaSkillView(skill) {
+    const kind = skill.kind ?? 'physical';
+    const voiceCost = Object.hasOwn(encyclopediaVoiceCosts, kind) ? encyclopediaVoiceCosts[kind] : null;
+    const {target, shape} = skill.rules ?? {};
+    const damage = ['physical', 'magic'].includes(skill.classification) && skill.multiplier > 0;
+    const attack = skill.rules?.reactionMode === 'conditional';
+    const classification = Object.hasOwn(encyclopediaSkillClasses, kind) ? encyclopediaSkillClasses[kind]
+        : attack && ['square', 'cross', 'line', 'diamond', 'fan'].includes(shape) ? (damage ? '範囲攻撃' : '範囲妨害')
+        : kind === 'physical' || kind === 'magic' ? '通常攻撃'
+        : damage ? '攻撃技' : '特殊技';
+    const rangeMin = !target ? null : ['self', 'ownNail', 'twoUnits'].includes(target) ||
+        ['voiceCrush', 'eruption', 'flowerField'].includes(kind) ? 0 : 1;
+    const max = target === 'self' ? 0 : skill.range;
+    const reach = max == null ? '未確認' : max === 0 ? '自分'
+        : kind === 'weapon' ? `1〜${max}（装備別）` : `${rangeMin === max ? max : `${rangeMin}〜${max}`}マス`;
+    const rangeNote = kind === 'weapon' ? '薙刀1〜2マス、游雲・刀1マス。木根の指定は別判定。'
+        : target === 'self' && skill.range !== 0 ? `指定は自分。効果範囲は自分から距離${skill.range}以内。` : '';
+    return {
+        kind, voiceCost, damage, attack, classification, reach, rangeNote,
+        min: rangeMin, max,
+        woodTarget: damage && voiceCost === null && !encyclopediaWoodExcluded.has(kind) && target === 'unit'
+    };
+}
+
+function renderEncyclopediaSkills(catalog, entry) {
+    const escape = titleEsc;
+    const readable = value => escape(value).replace(/T(\d+)/g, '$1ティック').replace(/(\d+)T/g, '$1ティック');
+    const fact = (label, value) => value == null || value === '' ? '' : `<div><dt>${label}</dt><dd>${readable(value)}</dd></div>`;
+    const value = n => n == null ? '未確認' : n;
+    const renderCard = (skill, owner) => {
+        const view = encyclopediaSkillView(skill);
+        const {kind, damage, voiceCost, attack} = view;
+        const {target, shape, conditions = [], exceptions = [], effect} = skill.rules ?? {};
+        const range = shape === 'single' ? target === 'twoUnits' ? '順に指定した2体。' : '指定した1体。'
+            : shape === 'destination' ? '空きマス1か所。'
+            : shape === 'self' ? '自分1体。'
+            : shape === 'cross' ? '指定地点と上下左右1マス。'
+            : shape === 'square' ? kind === 'domain' ? '発動地点を中心とする5×5。' : '指定地点を中心とする3×3。'
+            : shape === 'diamond' ? `自分を中心にマンハッタン距離${skill.range}以内。自身を除く。`
+            : shape === 'line' ? kind === 'voicePush' ? `指定方向に長さ${skill.range}、幅3。` : `上下左右へ最大${skill.range}マス。壁・木根・盤外で停止。`
+            : shape === 'fan' ? `指定方向に最大${skill.range}マス。距離÷2の切り捨てが半幅。` : null;
+        const hits = target === 'twoUnits' ? '陣営を問わない。'
+            : target === 'self' && !attack && kind !== 'domain' ? '自分だけ。'
+            : kind === 'flowerField' ? '発動時に範囲内にいる敵のみ。'
+            : attack && shape === 'single' ? '敵・味方を指定可能。自分は対象外。'
+            : attack ? `範囲内の敵・味方。 ${['blast', 'rubble', 'eruption'].includes(kind) ? '術者自身も対象になり得る。' : '術者自身は除く。'}` : null;
+        const stats = skill.classification === 'magic' ? '術者のMAGと対象のRES' : '術者のATKと対象のDEF';
+        const damageRule = damage ? `${stats}を参照。補正後の威力側×倍率から防御側を引き、対象が森林にいる場合はさらに3を引く。切り捨てて最低1。ガード・真人の軽減・状態効果で最終値は変わる。`
+            : attack ? '技自体の直接ダメージは0。' : null;
+        const reaction = !attack ? null : kind === 'resonance'
+            ? 'ガード可能。回避不可。反撃は隣接などの成立条件を満たす場合のみ。'
+            : '防御・回避・反撃は対象と状況ごとの条件で判定。攻撃者は自分の範囲技に反応できない。';
+        const guardEffect = ['mark', 'pull', 'pushmagic', 'push', 'rubble', 'bind', 'bleed', 'line'].includes(kind)
+            ? '付随効果はガード時にも適用。'
+            : ['soulTouch', 'flameLine', 'eruption', 'rootBind', 'curseSeed'].includes(kind) || (voiceCost !== null && kind !== 'voiceCrush')
+                ? '該当する状態・強制移動効果はガードで防げる。' : null;
+        const cooldown = skill.cooldown;
+        const cooldownText = cooldown == null ? '未確認' : cooldown.ticks === 0 ? '個別設定なし'
+            : `${cooldown.startsAt === 'resolution' ? '解決時' : '使用時'}から${cooldown.ticks}ティック。期限到達後、他の使用条件も満たせば再使用可。`;
+        const ceNote = skill.cost.ce > 0 && [0, 2, 3].includes(skill.unitId)
+            ? (skill.unitId === 3 ? '戦闘100ティック以降、または黒閃強化中は基礎CEを0.8倍して切り捨てる。重複しない。'
+                : '黒閃強化中は基礎CEを0.8倍して切り捨てる。') : null;
+        const voiceNote = voiceCost === null ? null
+            : `喉の基礎消費${voiceCost}に、確定対象の2体目以降1体につき6を加算。反動でその合計÷5を切り上げたHPを失う。ガードした対象も数え、対象0体でも基礎分を消費。`;
+        const woodNote = view.woodTarget
+            ? '木根は標準の対象と別に指定可能。射線が必要でDEF・RES各10として計算し、反応と付随効果は発生しない。' : null;
+        const note = Object.hasOwn(encyclopediaSkillNotes, kind) ? encyclopediaSkillNotes[kind] : null;
+        const metric = (label, result) => `<div><dt>${label}</dt><dd>${escape(result)}</dd></div>`;
+        return `<details class="ct-ability-card ct-skill-card" data-skill="${escape(skill.id)}">
+            <summary>
+                <span class="ct-ability-category">${escape(view.classification)}</span>
+                <strong>${escape(skill.name)}</strong>
+                <dl class="ct-skill-metrics">
+                    ${metric('AP', value(skill.cost.ap))}
+                    ${metric(ceNote ? '基礎CE' : 'CE', value(skill.cost.ce))}
+                    ${skill.cost.blood ? metric('血液', skill.cost.blood) : ''}
+                    ${voiceCost !== null ? metric('喉の基礎消費', voiceCost) : ''}
+                    ${damage ? metric('基礎倍率', `×${skill.multiplier}`) : ''}
+                    ${metric('指定射程', view.reach)}
+                    ${metric('追加硬直', skill.recovery == null ? '未確認' : `+${skill.recovery}`)}
+                    ${cooldown?.ticks ? metric('再使用', `${cooldown.ticks}ティック`) : ''}
+                </dl>
+            </summary>
+            <dl class="ct-ability-facts">
+                ${fact('使用者', owner)}
+                ${fact('効果概要', effect ?? (damage ? '指定条件を満たす対象にダメージを与える。' : null))}
+                ${fact('使用条件', skill.rules ? conditions.join('。') : '詳細未確認')}
+                ${fact('呪力補正', ceNote)}
+                ${fact('追加消費・反動', voiceNote)}
+                ${fact('再使用', cooldownText)}
+                ${fact('指定射程の補足', view.rangeNote)}
+                ${fact('対象数・効果範囲', range)}
+                ${fact('対象陣営', hits)}
+                ${fact('射線', target === 'unit' && !['pull', 'pushmagic'].includes(kind)
+                    ? '中間のユニット・壁・木根・進入不能マスで遮られる。' : null)}
+                ${fact('ダメージ計算', damageRule)}
+                ${fact('攻撃への反応', reaction)}
+                ${fact('ガードと効果', guardEffect)}
+                ${fact('地形・障害物', woodNote)}
+                ${fact('制限・例外', exceptions.join('。'))}
+                ${fact('対象再判定', attack ? (kind === 'resonance'
+                    ? '最終対象が生存していれば当たる。攻撃解決時に印や距離の再確認をしない。'
+                    : '反応の後に対象・範囲を再計算する。無効な指定には支払わないが、確定後に対象が外れてもAP・CEは返らない。') : null)}
+                ${fact('特殊仕様', note)}
+            </dl>
+        </details>`;
+    };
+    const main = (entry.skills ?? []).map(id => catalog.getSkill(id)).filter(Boolean);
+    const bySummonSkill = new Map();
+    for (const key of entry.summons ?? []) {
+        const summon = catalog.getCharacter(key);
+        for (const id of summon?.skills ?? []) {
+            if (!bySummonSkill.has(id)) bySummonSkill.set(id, []);
+            bySummonSkill.get(id).push(summon.name);
+        }
+    }
+    const summons = [...bySummonSkill].map(([id, owners]) => {
+        const skill = catalog.getSkill(id);
+        return skill ? renderCard(skill, owners.join('・')) : '';
+    }).join('');
+    return (main.length ? main.map(skill => renderCard(skill, entry.name)).join('') : '<p>掲載できる能動技はありません。</p>') +
+        (summons ? `<section class="ct-summon-skills" aria-label="召喚ユニットの能動技"><h4>召喚ユニットの能動技</h4>${summons}</section>` : '');
 }
 
 function mountEncyclopediaList(host, renderLegacyDetails) {
@@ -1278,13 +1467,16 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         else profilePortrait.innerHTML = catalog.getArtwork(key, 'portrait') ?? '';
         profileArtName.textContent = entry.name;
         profileAbilities.innerHTML = renderEncyclopediaAbilities(catalog, entry);
-        profileContent.innerHTML = renderLegacyDetails(key, true);
+        profileContent.innerHTML = renderEncyclopediaSkills(catalog, entry) +
+            '<details class="ct-skill-source"><summary>従来の技・能力情報</summary><div></div></details>';
+        const legacy = profileContent.querySelector('.ct-skill-source > div');
+        legacy.innerHTML = renderLegacyDetails(key, true);
         // A cached B-2 HTML entry may still supply the full legacy panel.
-        const cachedDetails = profileContent.querySelector('details');
+        const cachedDetails = legacy.querySelector('details');
         if (cachedDetails) {
             cachedDetails.open = true;
             cachedDetails.querySelector('.unit-art')?.remove();
-            profileContent.replaceChildren(cachedDetails);
+            legacy.replaceChildren(cachedDetails);
         }
         profileStats.scrollTop = 0;
         profileContent.parentElement.scrollTop = 0;
