@@ -720,6 +720,8 @@ const getEncyclopediaData = (() => {
         const skillMap = new Map(skills.map(s => [s.id, s]));
         const entries = units.map(u => ({
             ...u,
+            ...(u.category === 'summon' ? {summonSkillId: skills.find(s =>
+                s.unitId === u.ownerId && s.kind === (u.key === 'transfigured' ? 'transfigure' : u.key))?.id ?? null} : {}),
             resources: resourceInfo(u.id, u.stats),
             skills: skills.filter(s => s.unitId === u.id).map(s => s.id),
             abilities: abilities.filter(a => a.owners.includes(u.key)).map(a => a.id),
@@ -1019,6 +1021,18 @@ const encyclopediaProfileCSS = `
 .ct-codex .ct-reaction-section h4 { color: var(--codex-ink); font-size: 14px; margin: 10px 0 5px; }
 .ct-codex .ct-reaction-section > p { font-size: 12px; }
 .ct-codex .ct-range-open { color: var(--codex-mint); margin: 0 8px 8px; }
+.ct-codex .ct-summon-link { color: var(--codex-mint); margin: 0 8px 8px; }
+.ct-codex .ct-summon-list { display: grid; gap: 8px; }
+.ct-codex .ct-summon-choice {
+    display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 5px 12px;
+    padding: 10px; border: 1px solid var(--codex-edge); border-radius: 9px; background: #211c34;
+}
+.ct-codex .ct-summon-choice .ct-summon-image { grid-row: span 4; align-self: center; }
+.ct-codex .ct-summon-image .unit-art { display: block; width: 64px; height: 64px; margin: 0; object-fit: contain; }
+.ct-codex .ct-summon-choice p { margin: 0; }
+.ct-codex .ct-summon-choice button { justify-self: start; margin: 3px 0 0; }
+.ct-codex .ct-summon-facts { padding: 10px; border: 1px solid var(--codex-edge); border-radius: 9px; }
+.ct-codex .ct-summon-facts h4 { margin: 6px 0 10px; }
 .ct-codex .ct-range-dialog {
     width: min(94vw, 590px); max-width: none; max-height: 90dvh; overflow: auto;
     background: #151624; border: 1px solid #746292; border-radius: 12px; color: var(--codex-ink); padding: 13px;
@@ -1058,7 +1072,7 @@ const encyclopediaProfileCSS = `
 `;
 
 function encyclopediaProfileStats(entry) {
-    return encyclopediaStatHelp.map(([key, label, explanation]) => ({
+    return encyclopediaStatHelp.filter(([key]) => key !== 'cost' || entry.category !== 'summon').map(([key, label, explanation]) => ({
         key, label, explanation, value: key === 'cost' ? entry.cost : entry.stats[key]
     }));
 }
@@ -1238,8 +1252,76 @@ function encyclopediaSkillView(skill) {
     };
 }
 
+const encyclopediaSummonConditions = {
+    dogWhite: '白の登録がなく、この伏黒が所有する死亡済みの玉犬がいないとき。',
+    dogBlack: '黒の登録がなく、この伏黒が所有する死亡済みの玉犬がいないとき。',
+    dog: 'この伏黒が所有する玉犬の死亡記録が1体で、渾がまだ登録されていないとき。残った玉犬から継承する経路もある。',
+    bird: 'この伏黒の鵺に死亡記録がなく、領域外では生存中の鵺もいないとき。伏黒が自身の領域内にいる間は、生存鵺を複数召喚できる。',
+    transfigured: '同じ真人が所有する生存中の改造人間がいないとき。'
+};
+
+function encyclopediaSummonButton(entry, fromSkill = false) {
+    return `<button type="button" class="ct-summon-link" data-summon-detail="${titleEsc(entry.key)}">${fromSkill
+        ? `${titleEsc(entry.name)}の詳細` : '詳細情報'}</button>`;
+}
+
+function renderEncyclopediaSummonList(catalog, entry) {
+    return `<div class="ct-summon-list">${entry.summons.map(key => {
+        const summon = catalog.getCharacter(key);
+        if (!summon) return '';
+        const {hp, atk, mag, spd, mov} = summon.stats;
+        const stats = Object.entries({HP: hp, ATK: atk, MAG: mag, SPD: spd, MOV: mov})
+            .filter(([, value]) => value != null).map(([label, value]) => `${label} ${value}`).join(' / ');
+        return `<article class="ct-summon-choice" aria-label="${titleEsc(summon.name)}">
+            <span class="ct-summon-image" aria-hidden="true">${catalog.getArtwork(key, 'sprite') ?? ''}</span>
+            <strong>${titleEsc(summon.name)}</strong><p>${stats}</p>
+            <p>${titleEsc(encyclopediaSummonConditions[key] ?? '')}</p>${encyclopediaSummonButton(summon)}
+        </article>`;
+    }).join('')}</div>`;
+}
+
+function renderEncyclopediaSummonFacts(catalog, entry, owner) {
+    const skill = catalog.getSkill(entry.summonSkillId);
+    const modified = entry.key === 'transfigured';
+    const dog = entry.id === 6;
+    const bird = entry.key === 'bird';
+    const duration = modified ? catalog.getAbility('25')?.duration?.replace('T', 'ティック') : null;
+    const fact = (label, value) => value ? `<div><dt>${label}</dt><dd>${titleEsc(value)}</dd></div>` : '';
+    const cost = skill ? [
+        skill.cost.ap != null ? `AP ${skill.cost.ap}` : '',
+        skill.cost.ce != null ? `CE ${skill.cost.ce}` : '',
+        skill.cost.blood > 0 ? `BL ${skill.cost.blood}` : ''
+    ].filter(Boolean).join(' / ') : '';
+    return `<section class="ct-summon-facts"><h4>召喚・消滅</h4><dl class="ct-ability-facts">
+        ${fact('召喚技', skill?.name)}
+        ${fact('召喚主の消費', cost)}
+        ${fact('発動場所', skill?.range != null ? `召喚主から${skill.range}マス以内の空きマス。壁・木根には置けない。間の射線は不要。` : '')}
+        ${fact('発動タイミング', '召喚主の手番中、必要資源と使用条件を満たして発動。')}
+        ${fact('使用条件', encyclopediaSummonConditions[entry.key])}
+        ${fact('同時召喚上限', modified ? '真人につき生存1体。' : '伏黒の所有する生存式神は合計2体。伏黒が自身の領域内にいる間は3体。領域を出ても既存の式神は残る。')}
+        ${fact('再使用', skill?.cooldown?.ticks > 0 ? `発動から${skill.cooldown.ticks}ティックの再使用待ち。生存個体がいなければ、撃破・時間切れの後に再召喚できる。`
+            : bird ? '死亡した鵺の記録が残るため、同じ伏黒からの再召喚は不可。'
+            : entry.key === 'dog' ? '渾の登録は一戦につき一度。継承で渾になった個体も含み、撃破後も再登録は不可。'
+            : '同じ形態は一度だけ登録できる。玉犬の死亡記録がある間、白・黒は新たに召喚できない。')}
+        ${fact('消滅', modified ? `HPが0${duration ? `、召喚から${duration}経過` : ''}、または真人の撃破で消滅。任意解除はない。`
+            : `HPが0になるか${owner.name}が撃破されると消滅。経過時間・召喚主との距離による消滅や任意解除はない。`)}
+        ${dog ? fact('渾への継承', '伏黒と別の玉犬が生存し、死亡した玉犬がいて渾が未登録なら、生き残った玉犬がその場で渾に変化する。最大HP・ATK・DEF・RES・SPD・最大AP・最大RP・MOVは渾の値に切り替わる。HPは変化前の割合を新しい最大HPに掛けて切り捨て、最低1。現在AP・RPは新上限以下に収まり、位置・CT・所有者を引き継ぐ。') : ''}
+    </dl><h4>行動・資源</h4><dl class="ct-ability-facts">
+        ${fact('操作と行動順', '味方の駒としてプレイヤーが操作する。初期CTは0。通常キャラクターと同じく、ティックごとに速度に応じてCTが増え、100以上で手番候補になる。手番終了時は100と硬直分を差し引く。')}
+        ${fact('AP・RP・CE', '召喚時はAP・RPが各上限、CEは表の初期値。各駒が個別に管理する。手番開始でAPを補充しRPを0にする。手番終了時の残APから上限までRPを得る。')}
+        ${fact('勝敗判定', '召喚ユニットは勝敗判定の残存人数に数えない。')}
+        ${!modified ? fact('領域内補正', '自身が召喚主の領域内にいる間、通常のダメージ計算で参照する基本威力が1.25倍。ステータス表は補正前。') : ''}
+        ${bird ? fact('移動', '通常移動で壁を通り抜けられるが、壁には止まれない。森林・瓦礫の追加コストは受けず、木根は通過できない。') : ''}
+        ${fact('反応・迎撃', dog ? '共通の防御・回避・反撃と、玉犬共通の離脱迎撃。詳細は「反応・迎撃」を参照。' : '共通の防御・回避・反撃を各条件に従って使用できる。固有迎撃はない。')}
+    </dl></section>`;
+}
+
 function renderEncyclopediaSkills(catalog, entry) {
     const escape = titleEsc;
+    const summonBySkill = new Map((entry.summons ?? []).flatMap(key => {
+        const summon = catalog.getCharacter(key);
+        return summon?.summonSkillId ? [[summon.summonSkillId, summon]] : [];
+    }));
     const readable = value => escape(value).replace(/T(\d+)/g, '$1ティック').replace(/(\d+)T/g, '$1ティック');
     const fact = (label, value) => value == null || value === '' ? '' : `<div><dt>${label}</dt><dd>${readable(value)}</dd></div>`;
     const value = n => n == null ? '未確認' : n;
@@ -1320,6 +1402,7 @@ function renderEncyclopediaSkills(catalog, entry) {
                 ${fact('特殊仕様', note)}
             </dl>
             ${encyclopediaRangeButton(skill.id)}
+            ${summonBySkill.has(skill.id) ? encyclopediaSummonButton(summonBySkill.get(skill.id), true) : ''}
         </details>`;
     };
     const main = (entry.skills ?? []).map(id => catalog.getSkill(id)).filter(Boolean);
@@ -1674,6 +1757,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
                     <section class="ct-profile-art" aria-label="立ち絵とキャラクター切り替え">
                         <div class="ct-codex-portrait" aria-hidden="true"></div>
                         <strong aria-hidden="true"></strong>
+                        <button type="button" data-summon-return hidden></button>
                         <div class="ct-profile-navigation">
                             <button type="button" data-profile-step="-1">‹ 前へ</button>
                             <output></output>
@@ -1686,10 +1770,12 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
                             <button type="button" data-profile-info="abilities" aria-controls="ctProfileAbilities" aria-pressed="true">固有能力</button>
                             <button type="button" data-profile-info="skills" aria-controls="ctProfileSkills" aria-pressed="false">技・能力情報</button>
                             <button type="button" data-profile-info="reactions" aria-controls="ctProfileReactions" aria-pressed="false">反応・迎撃</button>
+                            <button type="button" data-profile-info="summons" aria-controls="ctProfileSummons" aria-pressed="false" hidden>召喚ユニット</button>
                         </div>
                         <div id="ctProfileAbilities" class="ct-profile-abilities"></div>
                         <div id="ctProfileSkills" class="ct-profile-content" hidden></div>
                         <div id="ctProfileReactions" hidden></div>
+                        <div id="ctProfileSummons" hidden></div>
                     </section>
                 </div>
             </section>
@@ -1717,6 +1803,12 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     const profileContent = detail.querySelector('.ct-profile-content');
     const profileAbilities = detail.querySelector('.ct-profile-abilities');
     const profileReactions = detail.querySelector('#ctProfileReactions');
+    const profileSummons = detail.querySelector('#ctProfileSummons');
+    const summonTab = detail.querySelector('[data-profile-info="summons"]');
+    const summonBack = detail.querySelector('[data-summon-return]');
+    const detailTitle = detail.querySelector('#ctProfileTitle');
+    const detailBack = detail.querySelector('[data-close-details]');
+    const infoPanel = profileContent.parentElement;
     const rangeDialog = root.querySelector('.ct-range-dialog');
     const rangeBody = rangeDialog.querySelector('.ct-range-body');
     const cards = new Map(entries.map(entry => {
@@ -1734,6 +1826,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     let visibleKeys = [];
     let detailKey = null;
     let detailStats = [];
+    let summonReturn = null;
     let listScroll = {grid: 0, page: 0};
     let rangePlan = null;
     let rangeState = {};
@@ -1849,13 +1942,22 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         const entry = catalog.getCharacter(key);
         if (!entry) return;
         detailKey = key;
+        const owner = entry.category === 'summon' ? catalog.getCharacter(entry.ownerId) : null;
+        const keys = owner ? owner.summons : visibleKeys;
+        detailTitle.textContent = owner ? '召喚ユニット詳細' : 'キャラクター詳細';
+        summonBack.hidden = !owner;
+        summonBack.textContent = owner ? `‹ ${owner.name}の詳細へ` : '';
+        detailBack.hidden = !!owner;
+        summonTab.hidden = !owner && !entry.summons.length;
+        summonTab.textContent = owner ? '召喚・行動' : '召喚ユニット';
         detailStats = encyclopediaProfileStats(entry);
         const classification = encyclopediaClassification(entry);
         const resources = encyclopediaProfileResources(entry);
         profileStats.innerHTML = `
             <h3>${escape(entry.name)}</h3>
+            ${owner ? `<p class="ct-profile-classification">召喚主 ${escape(owner.name)}</p>` : ''}
             ${classification ? `<p class="ct-profile-classification">${escape(classification)}</p>` : ''}
-            <h4>標準ステータス</h4>
+            <h4>${owner ? '召喚時の標準ステータス' : '標準ステータス'}</h4>
             <dl class="ct-profile-stat-list">${detailStats.map(stat => `
                 <div class="ct-profile-stat-row">
                     <dt><button type="button" data-profile-stat="${stat.key}" aria-controls="ctProfileHelp" aria-pressed="false"><span>${stat.key.toUpperCase()}</span><span>${stat.label}</span></button></dt>
@@ -1866,26 +1968,61 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
                 `<div><dt>${escape(resource.label)}</dt><dd>${escape(resource.value)}</dd></div>`).join('')}</dl>` : ''}`;
         showStatHelp('hp');
         if (artwork) profilePortrait.replaceChildren(artwork);
-        else profilePortrait.innerHTML = catalog.getArtwork(key, 'portrait') ?? '';
+        else profilePortrait.innerHTML = catalog.getArtwork(key, owner ? 'sprite' : 'portrait') ?? '';
         profileArtName.textContent = entry.name;
         profileAbilities.innerHTML = renderEncyclopediaAbilities(catalog, entry);
         profileReactions.innerHTML = renderEncyclopediaReactions(catalog, entry);
-        profileContent.innerHTML = renderEncyclopediaSkills(catalog, entry) +
-            '<details class="ct-skill-source"><summary>従来の技・能力情報</summary><div></div></details>';
-        const legacy = profileContent.querySelector('.ct-skill-source > div');
-        legacy.innerHTML = renderLegacyDetails(key, true);
-        // A cached B-2 HTML entry may still supply the full legacy panel.
-        const cachedDetails = legacy.querySelector('details');
-        if (cachedDetails) {
-            cachedDetails.open = true;
-            cachedDetails.querySelector('.unit-art')?.remove();
-            legacy.replaceChildren(cachedDetails);
+        profileContent.innerHTML = renderEncyclopediaSkills(catalog, entry);
+        if (!owner) {
+            profileContent.insertAdjacentHTML('beforeend', '<details class="ct-skill-source"><summary>従来の技・能力情報</summary><div></div></details>');
+            const legacy = profileContent.querySelector('.ct-skill-source > div');
+            legacy.innerHTML = renderLegacyDetails(key, true);
+            // A cached B-2 HTML entry may still supply the full legacy panel.
+            const cachedDetails = legacy.querySelector('details');
+            if (cachedDetails) {
+                cachedDetails.open = true;
+                cachedDetails.querySelector('.unit-art')?.remove();
+                legacy.replaceChildren(cachedDetails);
+            }
         }
+        profileSummons.innerHTML = owner ? renderEncyclopediaSummonFacts(catalog, entry, owner)
+            : entry.summons.length ? renderEncyclopediaSummonList(catalog, entry) : '';
+        if (summonTab.hidden && summonTab.getAttribute('aria-pressed') === 'true') showProfileInfo('abilities');
         profileStats.scrollTop = 0;
-        profileContent.parentElement.scrollTop = 0;
-        profilePrevious.disabled = encyclopediaProfileNeighbor(visibleKeys, key, -1) === null;
-        profileNext.disabled = encyclopediaProfileNeighbor(visibleKeys, key, 1) === null;
-        profilePosition.textContent = `${visibleKeys.indexOf(key) + 1} / ${visibleKeys.length}`;
+        infoPanel.scrollTop = 0;
+        profilePrevious.disabled = encyclopediaProfileNeighbor(keys, key, -1) === null;
+        profileNext.disabled = encyclopediaProfileNeighbor(keys, key, 1) === null;
+        profilePosition.textContent = `${keys.indexOf(key) + 1} / ${keys.length}`;
+    }
+
+    function openSummon(button) {
+        const key = button.dataset.summonDetail;
+        const owner = catalog.getCharacter(detailKey);
+        if (!owner?.summons.includes(key)) return;
+        summonReturn = {
+            owner: detailKey, key,
+            mode: detail.querySelector('[data-profile-info][aria-pressed="true"]').dataset.profileInfo,
+            panel: infoPanel.scrollTop, stats: profileStats.scrollTop, page: window.scrollY,
+            open: [...profileContent.querySelectorAll('details')].map(card => card.open)
+        };
+        renderProfile(key);
+        showProfileInfo('summons');
+        window.scrollTo(0, 0);
+        detailTitle.focus({preventScroll: true});
+    }
+
+    function returnToSummoner() {
+        if (!summonReturn) return;
+        const {owner, key, mode, panel, stats, page, open} = summonReturn;
+        summonReturn = null;
+        renderProfile(owner);
+        showProfileInfo(mode);
+        profileContent.querySelectorAll('details').forEach((card, index) => { card.open = !!open[index]; });
+        infoPanel.scrollTop = panel;
+        profileStats.scrollTop = stats;
+        window.scrollTo(0, page);
+        const panelContent = mode === 'skills' ? profileContent : profileSummons;
+        (panelContent.querySelector(`[data-summon-detail="${key}"]`) ?? detailTitle).focus({preventScroll: true});
     }
 
     function showProfileInfo(mode) {
@@ -1893,6 +2030,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         profileAbilities.hidden = mode !== 'abilities';
         profileContent.hidden = mode !== 'skills';
         profileReactions.hidden = mode !== 'reactions';
+        profileSummons.hidden = mode !== 'summons';
         detail.querySelectorAll('[data-profile-info]').forEach(button =>
             button.setAttribute('aria-pressed', String(button.dataset.profileInfo === mode)));
         profileContent.parentElement.scrollTop = 0;
@@ -1922,6 +2060,8 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         profileContent.replaceChildren();
         profileAbilities.replaceChildren();
         profileReactions.replaceChildren();
+        profileSummons.replaceChildren();
+        summonReturn = null;
         detailKey = null;
         grid.scrollTop = listScroll.grid;
         window.scrollTo(0, listScroll.page);
@@ -1948,7 +2088,8 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
             closeRange();
         } else if (event.key === 'Escape' && detailKey !== null) {
             event.preventDefault();
-            closeProfile();
+            if (summonReturn) returnToSummoner();
+            else closeProfile();
         }
     });
     root.addEventListener('click', event => {
@@ -1979,10 +2120,15 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
             update();
         } else if (button.hasAttribute('data-details')) {
             openProfile();
+        } else if (button.hasAttribute('data-summon-detail')) {
+            openSummon(button);
+        } else if (button.hasAttribute('data-summon-return')) {
+            returnToSummoner();
         } else if (button.hasAttribute('data-close-details')) {
             closeProfile();
         } else if (button.hasAttribute('data-profile-step')) {
-            const key = encyclopediaProfileNeighbor(visibleKeys, detailKey, Number(button.dataset.profileStep));
+            const keys = summonReturn ? catalog.getCharacter(summonReturn.owner).summons : visibleKeys;
+            const key = encyclopediaProfileNeighbor(keys, detailKey, Number(button.dataset.profileStep));
             if (key !== null) renderProfile(key);
         } else if (button.hasAttribute('data-profile-stat')) {
             showStatHelp(button.dataset.profileStat);
