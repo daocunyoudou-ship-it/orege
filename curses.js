@@ -671,6 +671,7 @@ const getEncyclopediaData = (() => {
                 id, name, category, owners: live ? [live.unit] : owners ? [...owners] : null,
                 trigger, effect, duration, exceptions: exceptions ?? null,
                 factor: live?.factor ?? intercept?.s[5] ?? null,
+                range: intercept?.s[4] ?? null,
                 cost: {ap: 0, rp: live?.rp ?? intercept?.rp ?? rp, ce: live?.ce ?? intercept?.s[2] ?? ce},
                 ctPenalty: intercept?.s[3] ?? recovery,
                 limit: category === 'intercept' ? '一移動につき一度' : '一攻撃につき一度',
@@ -1006,6 +1007,17 @@ const encyclopediaProfileCSS = `
 .ct-codex .ct-skill-source { border-top: 1px solid var(--codex-edge); margin-top: 12px; padding-top: 8px; }
 .ct-codex .ct-skill-source > summary { color: var(--codex-muted); cursor: pointer; padding: 8px 0; }
 .ct-codex .ct-summon-skills h4 { color: var(--codex-ink); font-size: 14px; margin: 13px 0 7px; }
+.ct-codex .ct-profile-info-modes {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); position: sticky; top: 0;
+    background: #1a1829; z-index: 1; padding-bottom: 4px;
+}
+.ct-codex .ct-profile-info-modes button { font-size: 11px; overflow-wrap: anywhere; }
+.ct-codex .ct-reaction-card { border-inline-start: 2px solid #64b9b5; scroll-margin-top: 52px; }
+.ct-codex .ct-reaction-card.ct-intercept-card { border-inline-start-color: #dcaa69; }
+.ct-codex .ct-reaction-card .ct-ability-category { color: var(--codex-mint); }
+.ct-codex .ct-intercept-card .ct-ability-category { color: #f1c28a; }
+.ct-codex .ct-reaction-section h4 { color: var(--codex-ink); font-size: 14px; margin: 10px 0 5px; }
+.ct-codex .ct-reaction-section > p { font-size: 12px; }
 @media (min-width: 820px) and (min-height: 520px) {
     .ct-codex .ct-profile-toolbar button { flex-shrink: 0; }
 }
@@ -1297,6 +1309,113 @@ function renderEncyclopediaSkills(catalog, entry) {
         (summons ? `<section class="ct-summon-skills" aria-label="召喚ユニットの能動技"><h4>召喚ユニットの能動技</h4>${summons}</section>` : '');
 }
 
+const encyclopediaReactionNotes = {
+    guard: {
+        detail: '元の攻撃が命中する場合に、その攻撃のダメージを軽減する。ガード結果を切り捨てるので0になる場合がある。',
+        order: '選択時に支払ってガードを登録し、攻撃の対象を再計算してからダメージに倍率を適用する。',
+        extra: '呪言の一部の状態効果や、火傷・魂損傷・根の拘束・種子の付与はガードで防げる。旧来の拘束や出血、印、押し出し等にはガード後も適用するものがある。'
+    },
+    dodge: {range: '隣接する1マス', detail: '空いている上下左右のマスのうち、移動後の攻撃結果から自分が外れる地点を選ぶ。壁・木根・盤外には移動できない。',
+        order: '移動して設置火山を判定し、RPとCTを差し引く。その後、元の攻撃の対象を新しい配置で再計算する。',
+        extra: '拘束中・共鳴りに対しては不可。候補がなければ選べない。攻撃全体は中断せず、他の対象には攻撃が続く。' },
+    counter: {range: '攻撃者から1マス', detail: 'ATK−相手のDEFを基準に最低1。通常攻撃とは計算が異なり、森林や通常技の威力補正を使わない。',
+        order: '選択時にRP・CTを支払う。元の攻撃を解決した後、命中対象に残り、双方が生存かつ隣接しているときだけ反撃する。条件が外れても支払いは残る。',
+        extra: '花畑による攻撃力低下、真人の肩代わり、虎杖が反撃成立時に得る集中は適用される。' },
+    'reaction-swap': {range: '東堂から各6マス', detail: '東堂から6マス以内にいる、壁・木根上を除く異なる生存2体の位置を交換する。射線は不要で、自分・敵・味方・真希を選べる。',
+        order: '1体目は仮選択。2体目の確定時に位置を交換してRP・CE・CTを差し引き、その後に元の攻撃の対象・射線を再判定する。',
+        extra: '自陣営に攻撃対象がいれば、東堂自身が被弾対象でなくても使える。パスなら仮選択も解除。位置交換で設置火山の進入判定は行わない。' },
+    shapeGuard: {detail: '防御倍率を適用して切り捨てる。その攻撃のガードとして扱う。',
+        order: '選択時にRPとCEを払い、CTを差し引く。残りCEを基準に、ガード後のダメージに対して真人の肩代わりを判定する。',
+        extra: '虎杖の攻撃や術式では肩代わりが発動しない場合でも、肉体硬化によるガード倍率は適用される。' },
+    shapeDodge: {range: '隣接する1マス', detail: '共通回避と同じ退避先を使う。拘束中・共鳴りに対しては不可。',
+        order: '有効な退避先を確定してRP・CE・CTを差し引き、移動して設置火山を判定する。元の攻撃は配置を再評価して続く。',
+        extra: '元の攻撃全体を中断しない。他の対象には攻撃が続く。' },
+    shapeCounter: {range: '攻撃者から1マス', multiplier: 1.4, detail: '通常の物理技のダメージ計算で反撃する。',
+        order: '選択時に支払う。元の攻撃解決後、対象に残っていて双方が生存かつ隣接していれば反撃する。成立しなくても支払いは残る。' },
+    flameGuard: {detail: '防御倍率を適用して切り捨てる。その攻撃のガードとして扱う。',
+        order: '選択時に支払い、元の攻撃の最終対象に残っていればダメージ軽減を適用する。'},
+    barkGuard: {detail: '防御倍率を適用して切り捨てる。その攻撃のガードとして扱う。',
+        order: '選択時に支払い、元の攻撃の最終対象に残っていればダメージ軽減を適用する。'},
+    'nanami-intercept': {range: '隣接圏を離脱', multiplier: 1.4, detail: '離れた後の移動者を物理攻撃する。相手のDEFを0.5倍して計算する。',
+        extra: '離脱後の距離は1を超えてよい。射線確認はない。100ティック以降または黒閃強化中は基礎CE×0.8を切り捨てる。'},
+    'dog-intercept': {range: '隣接圏を離脱', multiplier: 0.7, detail: '離れた後の移動者を物理攻撃する。',
+        extra: '白・黒・渾で共通。離脱後の距離は1を超えてよい。射線確認はない。'},
+    'todo-intercept': {range: '1マス以内へ接近', multiplier: 1, detail: '接近した移動者を物理攻撃する。射線確認はない。'},
+    'bow-intercept': {range: '5マス以内へ進入', multiplier: 1.5, detail: '距離5の外から中へ入ったとき、移動先まで射線が通る場合に物理攻撃する。'},
+    'nail-intercept': {range: '釘まで6／釘の周囲1マス', multiplier: 1.3,
+        detail: '自分から6マス以内の釘について、敵がその釘の距離1の外から中へ入ると候補になる。射線は不要。',
+        extra: '実行時は、移動先を十字範囲に含む射程内の自分の釘を、登録順で探し直す。その釘を消費して中心と上下左右1マスを攻撃し、味方も巻き込む。発動判定で使った釘とは異なる場合がある。'},
+    'flame-intercept': {detail: '移動先まで射線が通る場合に術式攻撃し、生存対象へ火傷を付与する。',
+        duration: '火傷15ティック。期限は既存値より短縮せず、5の倍数ティックに4ダメージ。'},
+    'root-intercept': {detail: '移動先まで射線が通る場合に術式攻撃し、生存対象へ拘束を判定する。',
+        duration: '拘束5ティック。根の拘束と20ティックの再付与制限を共有し、既存の拘束期限を短縮しない。',
+        extra: '拘束はその場で発生するが、迎撃を受けた現在の移動経路を拘束だけで打ち切る処理はない。'}
+};
+
+function encyclopediaReactionView(catalog, entry) {
+    const direct = entry.reactions ?? [];
+    const summonIds = (entry.summons ?? []).flatMap(key => catalog.getCharacter(key)?.reactions ?? []);
+    return [...new Set([...direct, ...summonIds])].flatMap(id => {
+        const reaction = catalog.getReaction(id);
+        const guide = Object.hasOwn(encyclopediaReactionNotes, id) ? encyclopediaReactionNotes[id] : null;
+        if (!reaction || (!direct.includes(id) && reaction.category !== 'intercept')) return [];
+        return [{
+            ...reaction, guide,
+            ownersLabel: reaction.owners?.map(key => catalog.getCharacter(key)?.name).filter(Boolean).join('・'),
+            multiplier: reaction.category === 'intercept' ? reaction.factor ?? guide?.multiplier : guide?.multiplier,
+            guardFactor: reaction.category === 'special' ? reaction.factor : null
+        }];
+    });
+}
+
+function renderEncyclopediaReactions(catalog, entry) {
+    const escape = titleEsc;
+    const display = value => escape(value).replace(/T(\d+)/g, '$1ティック').replace(/(\d+)T/g, '$1ティック');
+    const row = (label, value) => value == null || value === '' ? '' : `<div><dt>${label}</dt><dd>${display(value)}</dd></div>`;
+    const reactions = encyclopediaReactionView(catalog, entry);
+    const renderCard = reaction => {
+        const {guide, cost} = reaction;
+        const intercept = reaction.category === 'intercept';
+        const category = intercept ? '固有迎撃' : reaction.category === 'common' ? '共通リアクション' : '固有リアクション';
+        const baseCE = reaction.id === 'nanami-intercept' ? '基礎CE' : 'CE';
+        return `<details class="ct-ability-card ct-reaction-card${intercept ? ' ct-intercept-card' : ''}" data-reaction="${escape(reaction.id)}">
+            <summary>
+                <span class="ct-ability-category">${category} · 選択発動</span>
+                <strong>${escape(reaction.name)}</strong>
+                <span class="ct-ability-overview">${display(reaction.trigger)}</span>
+                <dl class="ct-skill-metrics">
+                    ${row('RP', cost.rp ?? '未確認')}${cost.ap ? row('AP', cost.ap) : ''}${cost.ce ? row(baseCE, cost.ce) : ''}
+                    ${row('有効範囲', guide?.range ?? (reaction.range ? `${reaction.range}マス以内へ進入` : null))}
+                    ${row('威力倍率', reaction.multiplier == null ? null : `×${reaction.multiplier}`)}
+                    ${row('軽減後の倍率', reaction.guardFactor == null ? null : `×${reaction.guardFactor}`)}
+                    ${row('CT減少', reaction.ctPenalty == null ? '未確認' : `−${reaction.ctPenalty}`)}
+                    ${row('発動制限', reaction.limit)}
+                </dl>
+            </summary>
+            <dl class="ct-ability-facts">
+                ${row('使用者', reaction.ownersLabel)}
+                ${row('効果', reaction.effect)}
+                ${row('詳細', guide?.detail)}
+                ${row('処理順', guide?.order ?? (intercept ? '移動先に着いた直後の候補から選ぶ。実行時に支払い、攻撃した後に残りの迎撃または移動へ進む。' : null))}
+                ${row('継続効果', guide?.duration)}
+                ${row('例外・連動', guide?.extra)}
+            </dl>
+        </details>`;
+    };
+    const ordinary = reactions.filter(reaction => reaction.category !== 'intercept');
+    const intercepts = reactions.filter(reaction => reaction.category === 'intercept');
+    return `<section class="ct-reaction-section" aria-label="攻撃へのリアクション">
+        <h4>攻撃へのリアクション</h4>
+        <p>攻撃確定後、条件を満たすユニットに防御側から順に提示。選択またはパスは一人につき一攻撃一度。効果を解決する前に対象を再計算する。</p>
+        ${ordinary.map(renderCard).join('')}
+    </section><section class="ct-reaction-section" aria-label="移動への迎撃">
+        <h4>移動への迎撃</h4>
+        ${intercepts.length ? `<p>手番終了時の残APからRPを上限まで補充し、自分の手番開始時にRPを失う。敵が通常移動で一歩進むたびに判定。設置火山があれば先に解決する。</p>
+        <p>迎撃候補があれば移動を一時停止。実行またはパスは一人につき一移動一度。パスでは支払わず、移動者が倒れれば残りの移動は中断する。</p>
+        ${intercepts.map(renderCard).join('')}` : '<p>このキャラクターに登録された固有迎撃はありません。</p>'}
+    </section>`;
+}
+
 function mountEncyclopediaList(host, renderLegacyDetails) {
     if (typeof getEncyclopediaData !== 'function') return false;
     const catalog = getEncyclopediaData();
@@ -1355,9 +1474,11 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
                         <div class="ct-profile-info-modes" role="group" aria-label="表示する情報">
                             <button type="button" data-profile-info="abilities" aria-controls="ctProfileAbilities" aria-pressed="true">固有能力</button>
                             <button type="button" data-profile-info="skills" aria-controls="ctProfileSkills" aria-pressed="false">技・能力情報</button>
+                            <button type="button" data-profile-info="reactions" aria-controls="ctProfileReactions" aria-pressed="false">反応・迎撃</button>
                         </div>
                         <div id="ctProfileAbilities" class="ct-profile-abilities"></div>
                         <div id="ctProfileSkills" class="ct-profile-content" hidden></div>
+                        <div id="ctProfileReactions" hidden></div>
                     </section>
                 </div>
             </section>
@@ -1380,6 +1501,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     const profilePosition = detail.querySelector('output');
     const profileContent = detail.querySelector('.ct-profile-content');
     const profileAbilities = detail.querySelector('.ct-profile-abilities');
+    const profileReactions = detail.querySelector('#ctProfileReactions');
     const cards = new Map(entries.map(entry => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -1467,6 +1589,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         else profilePortrait.innerHTML = catalog.getArtwork(key, 'portrait') ?? '';
         profileArtName.textContent = entry.name;
         profileAbilities.innerHTML = renderEncyclopediaAbilities(catalog, entry);
+        profileReactions.innerHTML = renderEncyclopediaReactions(catalog, entry);
         profileContent.innerHTML = renderEncyclopediaSkills(catalog, entry) +
             '<details class="ct-skill-source"><summary>従来の技・能力情報</summary><div></div></details>';
         const legacy = profileContent.querySelector('.ct-skill-source > div');
@@ -1486,9 +1609,9 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
     }
 
     function showProfileInfo(mode) {
-        const showSkills = mode === 'skills';
-        profileAbilities.hidden = showSkills;
-        profileContent.hidden = !showSkills;
+        profileAbilities.hidden = mode !== 'abilities';
+        profileContent.hidden = mode !== 'skills';
+        profileReactions.hidden = mode !== 'reactions';
         detail.querySelectorAll('[data-profile-info]').forEach(button =>
             button.setAttribute('aria-pressed', String(button.dataset.profileInfo === mode)));
         profileContent.parentElement.scrollTop = 0;
@@ -1516,6 +1639,7 @@ function mountEncyclopediaList(host, renderLegacyDetails) {
         profilePortrait.replaceChildren();
         profileContent.replaceChildren();
         profileAbilities.replaceChildren();
+        profileReactions.replaceChildren();
         detailKey = null;
         grid.scrollTop = listScroll.grid;
         window.scrollTo(0, listScroll.page);
